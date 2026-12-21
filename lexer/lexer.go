@@ -146,9 +146,10 @@ func (l *Lexer) NextToken() tokenx.Token {
 		for !l.eof() && l.peek() != '"' {
 			l.advance()
 		}
-		if !l.eof() {
-			l.advance()
+		if l.eof() {
+			return l.emit(tokenx.ILLEGAL)
 		}
+		l.advance()
 		return l.emit(tokenx.STRING)
 
 	default:

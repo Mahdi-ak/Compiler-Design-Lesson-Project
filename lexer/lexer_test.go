@@ -93,3 +93,22 @@ func TestCommentAtEOF(t *testing.T) {
 	checkToken(t, toks[0], tokenx.ID, "x", 0, 1, 1)
 	checkToken(t, toks[1], tokenx.EOF, "", 13, 1, 14)
 }
+
+func TestUnterminatedString(t *testing.T) {
+	toks := collect(t, `"abc`)
+	if len(toks) != 2 {
+		t.Fatalf("got %d tokens, want ILLEGAL then EOF", len(toks))
+	}
+	checkToken(t, toks[0], tokenx.ILLEGAL, `"abc`, 0, 1, 1)
+	checkToken(t, toks[1], tokenx.EOF, "", 4, 1, 5)
+}
+
+func TestEmptyString(t *testing.T) {
+	toks := collect(t, `""`)
+	checkToken(t, toks[0], tokenx.STRING, `""`, 0, 1, 1)
+}
+
+func TestClosedString(t *testing.T) {
+	toks := collect(t, `"ok"`)
+	checkToken(t, toks[0], tokenx.STRING, `"ok"`, 0, 1, 1)
+}
