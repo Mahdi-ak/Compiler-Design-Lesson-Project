@@ -1,0 +1,1 @@
+func f(b: bool): int { if (b) { return 1; } }

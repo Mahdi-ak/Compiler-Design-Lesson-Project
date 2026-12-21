@@ -1,0 +1,1 @@
+var x = 1; func f(): int { return x; }
