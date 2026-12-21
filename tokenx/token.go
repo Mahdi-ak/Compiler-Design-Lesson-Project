@@ -35,6 +35,7 @@ const (
 	GTE      TokenType = "GTE"
 	AND      TokenType = "AND"
 	OR       TokenType = "OR"
+	BANG     TokenType = "BANG"
 
 	LPAREN    TokenType = "LPAREN"
 	RPAREN    TokenType = "RPAREN"

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 type Parser struct {
@@ -243,7 +244,7 @@ func (p *Parser) parseProduct() ast.Expr {
 }
 
 func (p *Parser) parseUnary() ast.Expr {
-	if p.currentToken.Type == tokenx.MINUS {
+	if p.currentToken.Type == tokenx.MINUS || p.currentToken.Type == tokenx.BANG {
 		op := p.currentToken
 		p.nextToken()
 		return &ast.Unary{Pos: pos(op), Op: op.Type, X: p.parseUnary()}
@@ -272,7 +273,7 @@ func (p *Parser) parseFactor() ast.Expr {
 		return &ast.RealLit{Pos: pos(tok), Value: value}
 	case tokenx.STRING:
 		p.nextToken()
-		return &ast.StringLit{Pos: pos(tok), Value: tok.Lit[1 : len(tok.Lit)-1]}
+		return &ast.StringLit{Pos: pos(tok), Value: decodeString(tok.Lit)}
 	case tokenx.KEYWORD_TRUE:
 		p.nextToken()
 		return &ast.BoolLit{Pos: pos(tok), Value: true}
@@ -291,6 +292,34 @@ func (p *Parser) parseFactor() ast.Expr {
 		p.errorf(tok, "expected expression, got %s (%q)", tok.Type, tok.Lit)
 		return nil
 	}
+}
+
+// decodeString turns the raw lexeme (quotes included) into its value.
+// The lexer has already validated the escapes.
+func decodeString(raw string) string {
+	body := raw[1 : len(raw)-1]
+	var b strings.Builder
+	for i := 0; i < len(body); i++ {
+		if body[i] != '\\' {
+			b.WriteByte(body[i])
+			continue
+		}
+		i++
+		if i >= len(body) {
+			break
+		}
+		switch body[i] {
+		case '"':
+			b.WriteByte('"')
+		case '\\':
+			b.WriteByte('\\')
+		case 'n':
+			b.WriteByte('\n')
+		case 't':
+			b.WriteByte('\t')
+		}
+	}
+	return b.String()
 }
 
 // Parse returns the parsed statements and any diagnostics. It never prints.

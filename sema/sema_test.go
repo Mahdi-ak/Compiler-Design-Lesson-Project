@@ -240,3 +240,16 @@ func TestSuppressFollowOnTypeErrors(t *testing.T) {
 		t.Fatalf("undeclared operand should give one error, got %v", diags)
 	}
 }
+
+func TestLogicalNot(t *testing.T) {
+	if _, diags := Check(parse(t, "var x = !!true;")); len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	_, diags := Check(parse(t, "var x = !1;"))
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(diags), diags)
+	}
+	if _, diags := Check(parse(t, "var x = true != false;")); len(diags) != 0 {
+		t.Fatalf("!= must survive unary !: %v", diags)
+	}
+}

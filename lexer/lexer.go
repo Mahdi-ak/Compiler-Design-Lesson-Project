@@ -3,6 +3,7 @@ package lexer
 import (
 	"compiler/tokenx"
 	"fmt"
+	"strings"
 	"unicode"
 )
 
@@ -116,6 +117,33 @@ func (l *Lexer) skipTrivia() {
 	}
 }
 
+// scanString consumes a string literal, keeping the raw lexeme. Only
+// \", \\, \n and \t are valid escapes; the lexer reports anything else.
+func (l *Lexer) scanString() tokenx.Token {
+	l.advance() // opening quote
+	for !l.eof() {
+		switch l.peek() {
+		case '"':
+			l.advance()
+			return l.emit(tokenx.STRING)
+		case '\\':
+			l.advance()
+			if l.eof() {
+				break
+			}
+			esc := l.peek()
+			if !strings.ContainsRune("\"\\nt", esc) {
+				l.errorf("unknown escape sequence \\%c", esc)
+			}
+			l.advance()
+		default:
+			l.advance()
+		}
+	}
+	l.errorf("unterminated string")
+	return l.emit(tokenx.ILLEGAL)
+}
+
 func lookupKeyword(word string) tokenx.TokenType {
 	if tok, ok := keywords[word]; ok {
 		return tok
@@ -158,16 +186,7 @@ func (l *Lexer) NextToken() tokenx.Token {
 		return l.emit(tokenx.INTEGER)
 
 	case ch == '"':
-		l.advance()
-		for !l.eof() && l.peek() != '"' {
-			l.advance()
-		}
-		if l.eof() {
-			l.errorf("unterminated string")
-			return l.emit(tokenx.ILLEGAL)
-		}
-		l.advance()
-		return l.emit(tokenx.STRING)
+		return l.scanString()
 
 	default:
 		l.advance()
@@ -185,8 +204,7 @@ func (l *Lexer) NextToken() tokenx.Token {
 				l.advance()
 				return l.emit(tokenx.NOT_EQ)
 			}
-			l.errorf("unexpected character %q", ch)
-			return l.emit(tokenx.ILLEGAL)
+			return l.emit(tokenx.BANG)
 
 		case '<':
 			if l.peek() == '=' {

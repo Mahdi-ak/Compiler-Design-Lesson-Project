@@ -151,3 +151,61 @@ func TestUnterminatedStringDiagnostic(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func lexAll(t *testing.T, src string) (*Lexer, []tokenx.Token) {
+	t.Helper()
+	l := New(src)
+	var toks []tokenx.Token
+	for {
+		tok := l.NextToken()
+		toks = append(toks, tok)
+		if tok.Type == tokenx.EOF {
+			return l, toks
+		}
+	}
+}
+
+func TestStringEscapes(t *testing.T) {
+	for _, src := range []string{`"a\"b"`, `"a\\b"`, `"a\nb"`, `"a\tb"`} {
+		toks := collect(t, src)
+		checkToken(t, toks[0], tokenx.STRING, src, 0, 1, 1)
+	}
+}
+
+func TestUnknownEscape(t *testing.T) {
+	l, _ := lexAll(t, `"a\q"`)
+	errs := l.Errors()
+	if len(errs) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(errs), errs)
+	}
+	if got := errs[0].Error(); got != `1:1: unknown escape sequence \q` {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestDanglingBackslash(t *testing.T) {
+	l, toks := lexAll(t, `"a\`)
+	if toks[0].Type != tokenx.ILLEGAL {
+		t.Fatalf("got %s, want ILLEGAL", toks[0].Type)
+	}
+	errs := l.Errors()
+	if len(errs) != 1 || errs[0].Error() != "1:1: unterminated string" {
+		t.Fatalf("got %v", errs)
+	}
+}
+
+func TestEscapedQuoteDoesNotCloseString(t *testing.T) {
+	l, toks := lexAll(t, `"a\"`)
+	if len(toks) != 2 || toks[0].Type != tokenx.ILLEGAL {
+		t.Fatalf("escaped quote must not close the string: %v", toks)
+	}
+	if errs := l.Errors(); len(errs) != 1 || errs[0].Error() != "1:1: unterminated string" {
+		t.Fatalf("got %v", errs)
+	}
+}
+
+func TestBangVsNotEqual(t *testing.T) {
+	toks := collect(t, "! !=")
+	checkToken(t, toks[0], tokenx.BANG, "!", 0, 1, 1)
+	checkToken(t, toks[1], tokenx.NOT_EQ, "!=", 2, 1, 3)
+}

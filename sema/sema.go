@@ -134,6 +134,12 @@ func (c *Checker) inferExpr(e ast.Expr) ast.Type {
 				return ast.Invalid
 			}
 			return x
+		case tokenx.BANG:
+			if x != ast.Bool {
+				c.errorf(e.Pos, "unary ! requires a bool, got %s", x)
+				return ast.Invalid
+			}
+			return ast.Bool
 		}
 		c.errorf(e.Pos, "unsupported unary operator %s", e.Op)
 		return ast.Invalid

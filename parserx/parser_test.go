@@ -50,6 +50,8 @@ func sym(t tokenx.TokenType) string {
 		return "&&"
 	case tokenx.OR:
 		return "||"
+	case tokenx.BANG:
+		return "!"
 	}
 	return string(t)
 }
@@ -426,5 +428,33 @@ func TestEOFLocation(t *testing.T) {
 	}
 	if got := diags[0].Error(); got != `1:10: expected ;, got EOF ("")` {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestStringValueIsDecoded(t *testing.T) {
+	stmts, diags := parse(t, `var x = "a\nb\t\"c\\d";`)
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	lit := stmts[0].(*ast.VarDecl).Value.(*ast.StringLit)
+	if lit.Value != "a\nb\t\"c\\d" {
+		t.Fatalf("got %q", lit.Value)
+	}
+}
+
+func TestDoubleBangParses(t *testing.T) {
+	stmts, diags := parse(t, "var x = !!true;")
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	if got := dumpProgram(stmts); got != "var x = (!@1:9 (!@1:10 true))" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestBangOnNumberStillParses(t *testing.T) {
+	_, diags := parse(t, "var x = !1;")
+	if len(diags) != 0 {
+		t.Fatalf("!1 is a type error, not a syntax error: %v", diags)
 	}
 }
