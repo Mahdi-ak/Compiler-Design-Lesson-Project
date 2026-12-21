@@ -175,3 +175,22 @@ func TestCLIRuntimeError(t *testing.T) {
 		t.Fatalf("stderr = %q", errOut)
 	}
 }
+
+func TestCLIIRListing(t *testing.T) {
+	path := writeSource(t, "var x = 1; print(x);")
+	out, errOut, code := runCLI(t, "", "-ir", path)
+	if code != 0 || errOut != "" {
+		t.Fatalf("got (%q, %d)", errOut, code)
+	}
+	want := "func main():\n  t1 = 1\n  x#0 = t1\n  t2 = x#0\n  print t2\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+}
+
+func TestCLIConflictingModes(t *testing.T) {
+	_, errOut, code := runCLI(t, "var x = 1;", "-tokens", "-ir")
+	if code != 1 || !strings.Contains(errOut, "conflicting") {
+		t.Fatalf("got (%q, %d)", errOut, code)
+	}
+}

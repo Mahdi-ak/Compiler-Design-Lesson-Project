@@ -313,17 +313,16 @@ func (in *Interp) evalBinary(e *ast.Binary) (Value, *tokenx.Diagnostic) {
 	}
 
 	switch e.Op {
-	case tokenx.PLUS:
-		if x.Type == ast.String {
-			return StrVal(x.Str + y.Str), nil
+	case tokenx.PLUS, tokenx.MINUS, tokenx.ASTERISK, tokenx.SLASH:
+		v, ok := Arith(e.Op, x, y)
+		if !ok {
+			return Value{}, diag(e.Pos, "division by zero")
 		}
-		return arith(e.Op, x, y, e.Pos)
-	case tokenx.MINUS, tokenx.ASTERISK, tokenx.SLASH:
-		return arith(e.Op, x, y, e.Pos)
+		return v, nil
 	case tokenx.LT, tokenx.GT, tokenx.LTE, tokenx.GTE:
-		return compare(e.Op, x, y), nil
+		return Compare(e.Op, x, y), nil
 	case tokenx.EQ, tokenx.NOT_EQ:
-		eq := equal(x, y)
+		eq := Equal(x, y)
 		if e.Op == tokenx.NOT_EQ {
 			eq = !eq
 		}
@@ -332,40 +331,46 @@ func (in *Interp) evalBinary(e *ast.Binary) (Value, *tokenx.Diagnostic) {
 	return Value{}, diag(e.Pos, "unsupported operator %s", e.Op)
 }
 
-func arith(op tokenx.TokenType, x, y Value, p ast.Pos) (Value, *tokenx.Diagnostic) {
+// Arith applies a numeric operator, or + on two strings. ok is false
+// when the divisor is zero.
+func Arith(op tokenx.TokenType, x, y Value) (Value, bool) {
 	if op == tokenx.SLASH {
 		zero := (y.Type == ast.Int && y.Int == 0) || (y.Type == ast.Real && y.Real == 0)
 		if zero {
-			return Value{}, diag(p, "division by zero")
+			return Value{}, false
 		}
+	}
+	if op == tokenx.PLUS && x.Type == ast.String && y.Type == ast.String {
+		return StrVal(x.Str + y.Str), true
 	}
 	if x.Type == ast.Real || y.Type == ast.Real {
 		a, b := x.asReal(), y.asReal()
 		switch op {
 		case tokenx.PLUS:
-			return RealVal(a + b), nil
+			return RealVal(a + b), true
 		case tokenx.MINUS:
-			return RealVal(a - b), nil
+			return RealVal(a - b), true
 		case tokenx.ASTERISK:
-			return RealVal(a * b), nil
+			return RealVal(a * b), true
 		case tokenx.SLASH:
-			return RealVal(a / b), nil
+			return RealVal(a / b), true
 		}
 	}
 	switch op {
 	case tokenx.PLUS:
-		return IntVal(x.Int + y.Int), nil
+		return IntVal(x.Int + y.Int), true
 	case tokenx.MINUS:
-		return IntVal(x.Int - y.Int), nil
+		return IntVal(x.Int - y.Int), true
 	case tokenx.ASTERISK:
-		return IntVal(x.Int * y.Int), nil
+		return IntVal(x.Int * y.Int), true
 	case tokenx.SLASH:
-		return IntVal(x.Int / y.Int), nil
+		return IntVal(x.Int / y.Int), true
 	}
-	return Value{}, diag(p, "unsupported operator %s", op)
+	return Value{}, true
 }
 
-func compare(op tokenx.TokenType, x, y Value) Value {
+// Compare applies a relational operator.
+func Compare(op tokenx.TokenType, x, y Value) Value {
 	var cmp int
 	if x.Type == ast.Int && y.Type == ast.Int {
 		switch {
@@ -396,7 +401,8 @@ func compare(op tokenx.TokenType, x, y Value) Value {
 	return BoolVal(false)
 }
 
-func equal(x, y Value) bool {
+// Equal compares two values, mixing int and real numerically.
+func Equal(x, y Value) bool {
 	if x.Type == ast.Int && y.Type == ast.Int {
 		return x.Int == y.Int
 	}

@@ -85,6 +85,7 @@ type Call struct {
 type VarDecl struct {
 	Pos   Pos
 	Name  string
+	Slot  int
 	Value Expr
 }
 
@@ -131,6 +132,7 @@ type ExprStmt struct {
 type Param struct {
 	Pos  Pos
 	Name string
+	Slot int
 	Type Type
 }
 

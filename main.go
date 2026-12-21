@@ -3,6 +3,7 @@ package main
 import (
 	"compiler/ast"
 	"compiler/interp"
+	"compiler/ir"
 	"compiler/lexer"
 	"compiler/parserx"
 	"compiler/sema"
@@ -20,15 +21,23 @@ func main() {
 // run is the whole CLI: it reads one optional path or stdin and returns
 // the process exit status.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	tokensMode := false
+	mode := "run"
 	var paths []string
 	for _, arg := range args {
 		switch {
-		case arg == "-tokens":
-			tokensMode = true
 		case strings.HasPrefix(arg, "-"):
-			fmt.Fprintf(stderr, "unknown option %q\n", arg)
-			return 1
+			switch arg {
+			case "-tokens", "-ir", "-vm":
+				name := arg[1:]
+				if mode != "run" && mode != name {
+					fmt.Fprintln(stderr, "conflicting options")
+					return 1
+				}
+				mode = name
+			default:
+				fmt.Fprintf(stderr, "unknown option %q\n", arg)
+				return 1
+			}
 		default:
 			paths = append(paths, arg)
 		}
@@ -55,7 +64,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		src = data
 	}
 
-	if tokensMode {
+	if mode == "tokens" {
 		return printTokens(string(src), stdout, stderr)
 	}
 
@@ -65,6 +74,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if len(diags) > 0 {
 		return 1
+	}
+
+	if mode == "ir" {
+		fmt.Fprint(stdout, ir.Lower(prog.stmts, prog.checked).String())
+		return 0
 	}
 
 	runtimeDiags := interp.New(stdout).Run(prog.stmts)

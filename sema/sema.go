@@ -65,6 +65,11 @@ func Check(stmts []ast.Stmt) (*Checker, []tokenx.Diagnostic) {
 	return c, c.errors
 }
 
+// LookupFunc returns a checked signature, or nil if no such function exists.
+func (c *Checker) LookupFunc(name string) *FuncSig {
+	return c.funcs[name]
+}
+
 func (c *Checker) declareFunc(fn *ast.FuncDecl) {
 	if _, exists := c.funcs[fn.Name]; exists {
 		c.errorf(fn.Pos, "duplicate function %q", fn.Name)
@@ -88,13 +93,16 @@ func (c *Checker) checkFuncBody(fn *ast.FuncDecl) {
 	c.scopes = nil
 	c.pushScope()
 	seen := map[string]bool{}
-	for _, param := range fn.Params {
+	for i := range fn.Params {
+		param := &fn.Params[i]
 		if seen[param.Name] {
 			c.errorf(param.Pos, "duplicate parameter %q", param.Name)
 			continue
 		}
 		seen[param.Name] = true
-		c.scopes[0][param.Name] = &Symbol{Name: param.Name, Type: param.Type, Pos: param.Pos, Slot: c.nextSlot}
+		sym := &Symbol{Name: param.Name, Type: param.Type, Pos: param.Pos, Slot: c.nextSlot}
+		param.Slot = sym.Slot
+		c.scopes[0][param.Name] = sym
 		c.nextSlot++
 	}
 	c.currentFunc = sig
@@ -160,14 +168,16 @@ func (c *Checker) errorf(p ast.Pos, format string, args ...any) {
 	})
 }
 
-func (c *Checker) declare(name string, typ ast.Type, p ast.Pos) {
+func (c *Checker) declare(name string, typ ast.Type, p ast.Pos) *Symbol {
 	scope := c.scopes[len(c.scopes)-1]
 	if _, exists := scope[name]; exists {
 		c.errorf(p, "duplicate declaration of %q", name)
-		return
+		return nil
 	}
-	scope[name] = &Symbol{Name: name, Type: typ, Pos: p, Slot: c.nextSlot}
+	sym := &Symbol{Name: name, Type: typ, Pos: p, Slot: c.nextSlot}
+	scope[name] = sym
 	c.nextSlot++
+	return sym
 }
 
 func isNumber(t ast.Type) bool {
@@ -347,7 +357,9 @@ func (c *Checker) checkStmt(s ast.Stmt) {
 	case *ast.VarDecl:
 		// The initializer cannot see the name being declared.
 		typ := c.checkExpr(s.Value)
-		c.declare(s.Name, typ, s.Pos)
+		if sym := c.declare(s.Name, typ, s.Pos); sym != nil {
+			s.Slot = sym.Slot
+		}
 	case *ast.Assign:
 		value := c.checkExpr(s.Value)
 		sym := c.lookup(s.Target.Name)
