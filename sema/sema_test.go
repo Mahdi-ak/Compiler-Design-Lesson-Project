@@ -1,0 +1,146 @@
+package sema
+
+import (
+	"compiler/ast"
+	"compiler/lexer"
+	"compiler/parserx"
+	"compiler/tokenx"
+	"testing"
+)
+
+func parse(t *testing.T, src string) []ast.Stmt {
+	t.Helper()
+	l := lexer.New(src)
+	var toks []tokenx.Token
+	for {
+		tok := l.NextToken()
+		toks = append(toks, tok)
+		if tok.Type == tokenx.EOF {
+			break
+		}
+	}
+	if errs := l.Errors(); len(errs) > 0 {
+		t.Fatalf("lex errors: %v", errs)
+	}
+	stmts, diags := parserx.New(toks).Parse()
+	if len(diags) > 0 {
+		t.Fatalf("parse errors: %v", diags)
+	}
+	return stmts
+}
+
+// idents returns identifier uses (and assignment targets) in source order.
+func idents(stmts []ast.Stmt) []*ast.Ident {
+	var out []*ast.Ident
+	var expr func(e ast.Expr)
+	expr = func(e ast.Expr) {
+		switch e := e.(type) {
+		case *ast.Ident:
+			out = append(out, e)
+		case *ast.Unary:
+			expr(e.X)
+		case *ast.Binary:
+			expr(e.X)
+			expr(e.Y)
+		}
+	}
+	var stmt func(s ast.Stmt)
+	stmt = func(s ast.Stmt) {
+		switch s := s.(type) {
+		case *ast.VarDecl:
+			expr(s.Value)
+		case *ast.Assign:
+			out = append(out, s.Target)
+			expr(s.Value)
+		case *ast.Block:
+			for _, inner := range s.Stmts {
+				stmt(inner)
+			}
+		case *ast.If:
+			expr(s.Cond)
+			stmt(s.Then)
+			if s.Else != nil {
+				stmt(s.Else)
+			}
+		case *ast.While:
+			expr(s.Cond)
+			stmt(s.Body)
+		}
+	}
+	for _, s := range stmts {
+		stmt(s)
+	}
+	return out
+}
+
+func TestShadowingResolvesToNearest(t *testing.T) {
+	stmts := parse(t, "var x = 1; { var x = 2; x = 3; } x = 4;")
+	c, diags := Check(stmts)
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	ids := idents(stmts)
+	if len(ids) != 2 {
+		t.Fatalf("got %d identifier uses, want 2", len(ids))
+	}
+	inner := c.Resolved[ids[0]]
+	outer := c.Resolved[ids[1]]
+	if inner == nil || outer == nil {
+		t.Fatalf("unresolved: inner=%v outer=%v", inner, outer)
+	}
+	if inner == outer {
+		t.Fatal("inner assignment should resolve to the shadowing declaration")
+	}
+	if inner.Slot == outer.Slot {
+		t.Fatal("shadowed declarations must get distinct slots")
+	}
+	if inner.Pos != (ast.Pos{Line: 1, Col: 14}) {
+		t.Fatalf("inner declaration at %v, want 1:14", inner.Pos)
+	}
+	if outer.Pos != (ast.Pos{Line: 1, Col: 1}) {
+		t.Fatalf("outer declaration at %v, want 1:1", outer.Pos)
+	}
+}
+
+func TestOuterAssignment(t *testing.T) {
+	stmts := parse(t, "var x = 1; { x = 2; }")
+	c, diags := Check(stmts)
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	ids := idents(stmts)
+	sym := c.Resolved[ids[0]]
+	if sym == nil || sym.Pos != (ast.Pos{Line: 1, Col: 1}) || sym.Slot != 0 {
+		t.Fatalf("write resolved to %+v, want the outer declaration", sym)
+	}
+}
+
+func TestSelfReference(t *testing.T) {
+	_, diags := Check(parse(t, "var x = x;"))
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(diags), diags)
+	}
+	if got := diags[0].Error(); got != `1:9: undeclared variable "x"` {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestUseAfterBlockExit(t *testing.T) {
+	_, diags := Check(parse(t, "{ var y = 1; } y = 2;"))
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(diags), diags)
+	}
+	if got := diags[0].Error(); got != `1:16: undeclared variable "y"` {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestSameScopeDuplicate(t *testing.T) {
+	_, diags := Check(parse(t, "var x = 1; var x = 2;"))
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(diags), diags)
+	}
+	if got := diags[0].Error(); got != `1:12: duplicate declaration of "x"` {
+		t.Fatalf("got %q", got)
+	}
+}

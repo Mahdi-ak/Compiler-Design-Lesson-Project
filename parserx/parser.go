@@ -138,7 +138,7 @@ func (p *Parser) parseVarDecl() ast.Stmt {
 
 func (p *Parser) parseAssignment() ast.Stmt {
 	start := p.currentToken
-	name := start.Lit
+	target := &ast.Ident{Pos: pos(start), Name: start.Lit}
 	p.nextToken()
 
 	p.expect(tokenx.ASSIGN, "=")
@@ -149,7 +149,7 @@ func (p *Parser) parseAssignment() ast.Stmt {
 		p.expect(tokenx.SEMICOLON, ";")
 	}
 
-	return &ast.Assign{Pos: pos(start), Name: name, Value: value}
+	return &ast.Assign{Pos: pos(start), Target: target, Value: value}
 }
 
 func (p *Parser) parseIf() ast.Stmt {

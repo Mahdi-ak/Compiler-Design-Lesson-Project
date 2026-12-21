@@ -58,9 +58,9 @@ type VarDecl struct {
 }
 
 type Assign struct {
-	Pos   Pos
-	Name  string
-	Value Expr
+	Pos    Pos
+	Target *Ident
+	Value  Expr
 }
 
 type Block struct {

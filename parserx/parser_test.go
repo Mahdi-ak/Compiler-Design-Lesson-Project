@@ -82,7 +82,7 @@ func dumpStmt(s ast.Stmt) string {
 	case *ast.VarDecl:
 		return fmt.Sprintf("var %s = %s", s.Name, dumpExpr(s.Value))
 	case *ast.Assign:
-		return fmt.Sprintf("%s = %s", s.Name, dumpExpr(s.Value))
+		return fmt.Sprintf("%s = %s", s.Target.Name, dumpExpr(s.Value))
 	case *ast.Block:
 		if len(s.Stmts) == 0 {
 			return "{}"
