@@ -1,0 +1,14 @@
+# Local binaries
+/compiler
+/compiler.exe
+
+# Coverage output
+coverage.out
+*.cover
+*.test
+
+# Editor and OS artifacts
+.DS_Store
+.idea/
+.vscode/
+*.swp
