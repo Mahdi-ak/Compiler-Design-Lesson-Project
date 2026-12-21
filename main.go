@@ -8,6 +8,7 @@ import (
 	"compiler/parserx"
 	"compiler/sema"
 	"compiler/tokenx"
+	"compiler/vm"
 	"fmt"
 	"io"
 	"os"
@@ -78,6 +79,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	if mode == "ir" {
 		fmt.Fprint(stdout, ir.Lower(prog.stmts, prog.checked).String())
+		return 0
+	}
+
+	if mode == "vm" {
+		runtimeDiags := vm.New(ir.Lower(prog.stmts, prog.checked), stdout).Run()
+		for _, d := range runtimeDiags {
+			fmt.Fprintln(stderr, d)
+		}
+		if len(runtimeDiags) > 0 {
+			return 1
+		}
 		return 0
 	}
 

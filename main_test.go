@@ -194,3 +194,17 @@ func TestCLIConflictingModes(t *testing.T) {
 		t.Fatalf("got (%q, %d)", errOut, code)
 	}
 }
+
+func TestCLIVM(t *testing.T) {
+	out, errOut, code := runCLI(t, "print(2 * 3);", "-vm")
+	if out != "6\n" || errOut != "" || code != 0 {
+		t.Fatalf("got (%q, %q, %d)", out, errOut, code)
+	}
+}
+
+func TestCLIVMRuntimeError(t *testing.T) {
+	out, errOut, code := runCLI(t, "print(1 / 0);", "-vm")
+	if code != 1 || out != "" || !strings.Contains(errOut, "1:9: division by zero") {
+		t.Fatalf("got (%q, %q, %d)", out, errOut, code)
+	}
+}
