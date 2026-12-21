@@ -1,16 +1,17 @@
 package parserx
 
 import (
+	"compiler/ast"
 	"compiler/tokenx"
 	"fmt"
-	"os"
+	"strconv"
 )
 
 type Parser struct {
 	tokens       []tokenx.Token
 	currentIndex int
 	currentToken tokenx.Token
-	errors       []string
+	errors       []tokenx.Diagnostic
 }
 
 func New(tokens []tokenx.Token) *Parser {
@@ -30,183 +31,203 @@ func (p *Parser) nextToken() {
 	}
 }
 
-func (p *Parser) eat(expected tokenx.TokenType) {
-	if p.currentToken.Type == expected {
+func (p *Parser) errorf(tok tokenx.Token, format string, args ...any) {
+	p.errors = append(p.errors, tokenx.Diagnostic{
+		Line: tok.Line,
+		Col:  tok.Col,
+		Msg:  fmt.Sprintf(format, args...),
+	})
+}
+
+func pos(tok tokenx.Token) ast.Pos {
+	return ast.Pos{Line: tok.Line, Col: tok.Col}
+}
+
+// expect consumes the current token when it has the wanted type. On a
+// mismatch it records a diagnostic and leaves the token in place so the
+// caller's recovery can decide what to do with it.
+func (p *Parser) expect(t tokenx.TokenType, what string) tokenx.Token {
+	tok := p.currentToken
+	if tok.Type == t {
 		p.nextToken()
-	} else {
-		msg := fmt.Sprintf("Error at position %d: expected %s but got %s (%q)",
-			p.currentToken.Pos, expected, p.currentToken.Type, p.currentToken.Lit)
-		p.errors = append(p.errors, msg)
-		p.nextToken()
+		return tok
 	}
+	p.errorf(tok, "expected %s, got %s (%q)", what, tok.Type, tok.Lit)
+	return tok
 }
 
-func (p *Parser) hasErrors() bool {
-	return len(p.errors) > 0
+func (p *Parser) parseProgram() []ast.Stmt {
+	var stmts []ast.Stmt
+	for p.currentToken.Type != tokenx.EOF {
+		if s := p.parseStatement(); s != nil {
+			stmts = append(stmts, s)
+		}
+	}
+	return stmts
 }
 
-func (p *Parser) showErrors() {
-	fmt.Fprintln(os.Stderr, "=== PARSER ERRORS ===")
-	for _, err := range p.errors {
-		fmt.Fprintln(os.Stderr, err)
-	}
-	fmt.Fprintln(os.Stderr, "=====================")
-}
-
-func (p *Parser) parseVarDecl() {
-	p.eat(tokenx.KEYWORD_VAR)
-	p.eat(tokenx.ID)
-	p.eat(tokenx.ASSIGN)
-	p.parseExpr()
-
-	if p.currentToken.Type != tokenx.SEMICOLON {
-		p.errors = append(p.errors, fmt.Sprintf("Missing ; after var declaration at pos %d", p.currentToken.Pos))
-		p.skipTo(tokenx.SEMICOLON, tokenx.RBRACE)
-	} else {
-		p.eat(tokenx.SEMICOLON)
-	}
-}
-
-func (p *Parser) parseAssignment() {
-	if p.currentToken.Type != tokenx.ID {
-		p.errors = append(p.errors, fmt.Sprintf("Expected identifier for assignment at pos %d", p.currentToken.Pos))
-		p.nextToken()
-		return
-	}
-	p.eat(tokenx.ID)
-
-	if p.currentToken.Type != tokenx.ASSIGN {
-		p.errors = append(p.errors, fmt.Sprintf("Expected = after identifier at pos %d, got %s", p.currentToken.Pos, p.currentToken.Type))
-		p.skipTo(tokenx.SEMICOLON, tokenx.RBRACE)
-		return
-	}
-	p.eat(tokenx.ASSIGN)
-
-	p.parseExpr()
-
-	if p.currentToken.Type != tokenx.SEMICOLON {
-		p.errors = append(p.errors, fmt.Sprintf("Missing ; after assignment at pos %d, got %s", p.currentToken.Pos, p.currentToken.Type))
-		p.skipTo(tokenx.SEMICOLON, tokenx.RBRACE)
-	} else {
-		p.eat(tokenx.SEMICOLON)
-	}
-}
-
-func (p *Parser) skipTo(types ...tokenx.TokenType) {
-	typeSet := make(map[tokenx.TokenType]bool)
-	for _, t := range types {
-		typeSet[t] = true
-	}
-	for p.currentToken.Type != tokenx.EOF && !typeSet[p.currentToken.Type] {
-		p.nextToken()
-	}
-	if p.currentToken.Type == tokenx.SEMICOLON {
-		p.nextToken()
-	}
-}
-
-func (p *Parser) parseIfStmt() {
-	p.eat(tokenx.KEYWORD_IF)
-	p.eat(tokenx.LPAREN)
-	p.parseCondition()
-	p.eat(tokenx.RPAREN)
-	p.parseBlock()
-}
-
-func (p *Parser) parseWhileStmt() {
-	p.eat(tokenx.KEYWORD_WHILE)
-	p.eat(tokenx.LPAREN)
-	p.parseCondition()
-	p.eat(tokenx.RPAREN)
-	p.parseBlock()
-}
-
-func (p *Parser) parseBlock() {
-	p.eat(tokenx.LBRACE)
-	for p.currentToken.Type != tokenx.RBRACE && p.currentToken.Type != tokenx.EOF {
-		p.parseStatement()
-	}
-	p.eat(tokenx.RBRACE)
-}
-
-func (p *Parser) parseExpr() {
-	p.parseTerm()
-	for p.currentToken.Type == tokenx.PLUS || p.currentToken.Type == tokenx.MINUS {
-		p.nextToken()
-		p.parseTerm()
-	}
-}
-
-func (p *Parser) parseTerm() {
-	p.parseFactor()
-	for p.currentToken.Type == tokenx.ASTERISK || p.currentToken.Type == tokenx.SLASH {
-		p.nextToken()
-		p.parseFactor()
-	}
-}
-
-func (p *Parser) parseFactor() {
-	switch p.currentToken.Type {
-	case tokenx.INTEGER:
-		p.nextToken()
-	case tokenx.ID:
-		p.nextToken()
-	case tokenx.LPAREN:
-		p.nextToken()
-		p.parseExpr()
-		p.eat(tokenx.RPAREN)
-	default:
-		p.errors = append(p.errors, fmt.Sprintf("Invalid factor at position %d: %s (%q)",
-			p.currentToken.Pos, p.currentToken.Type, p.currentToken.Lit))
-		p.nextToken()
-	}
-}
-
-func (p *Parser) parseCondition() {
-	p.parseExpr()
-
-	switch p.currentToken.Type {
-	case tokenx.LT, tokenx.GT, tokenx.LTE, tokenx.GTE, tokenx.EQ, tokenx.NOT_EQ:
-		p.nextToken()
-		p.parseExpr()
-	default:
-		p.errors = append(p.errors, fmt.Sprintf("Expected comparison operator at position %d, got %s",
-			p.currentToken.Pos, p.currentToken.Type))
-	}
-}
-
-func (p *Parser) parseStatement() {
+func (p *Parser) parseStatement() ast.Stmt {
 	switch p.currentToken.Type {
 	case tokenx.KEYWORD_VAR:
-		p.parseVarDecl()
+		return p.parseVarDecl()
 	case tokenx.KEYWORD_IF:
-		p.parseIfStmt()
+		return p.parseIf()
 	case tokenx.KEYWORD_WHILE:
-		p.parseWhileStmt()
+		return p.parseWhile()
 	case tokenx.ID:
-		p.parseAssignment()
+		return p.parseAssignment()
 	case tokenx.LBRACE:
-		p.parseBlock()
-	default:
-		p.errors = append(p.errors, fmt.Sprintf("Invalid statement at %d: %s (%q)",
-			p.currentToken.Pos, p.currentToken.Type, p.currentToken.Lit))
+		return p.parseBlock()
+	case tokenx.SEMICOLON:
 		p.nextToken()
+		return nil
+	default:
+		p.errorf(p.currentToken, "unexpected %s (%q)", p.currentToken.Type, p.currentToken.Lit)
+		p.nextToken()
+		return nil
 	}
 }
 
-func (p *Parser) parseProgram() {
-	for p.currentToken.Type != tokenx.EOF {
-		p.parseStatement()
-	}
-}
+func (p *Parser) parseVarDecl() ast.Stmt {
+	start := p.currentToken
+	p.nextToken() // var
 
-func (p *Parser) Parse() {
-	p.parseProgram()
-
-	if p.hasErrors() {
-		p.showErrors()
-		fmt.Println("Parsing finished with errors")
+	name := ""
+	if p.currentToken.Type == tokenx.ID {
+		name = p.currentToken.Lit
+		p.nextToken()
 	} else {
-		fmt.Println("Parsing successful - code is syntactically valid")
+		p.errorf(p.currentToken, "expected identifier after var, got %s", p.currentToken.Type)
 	}
+
+	p.expect(tokenx.ASSIGN, "=")
+	value := p.parseExpr()
+	p.expect(tokenx.SEMICOLON, ";")
+
+	return &ast.VarDecl{Pos: pos(start), Name: name, Value: value}
+}
+
+func (p *Parser) parseAssignment() ast.Stmt {
+	start := p.currentToken
+	name := start.Lit
+	p.nextToken()
+
+	p.expect(tokenx.ASSIGN, "=")
+	value := p.parseExpr()
+	p.expect(tokenx.SEMICOLON, ";")
+
+	return &ast.Assign{Pos: pos(start), Name: name, Value: value}
+}
+
+func (p *Parser) parseIf() ast.Stmt {
+	start := p.currentToken
+	p.nextToken()
+
+	p.expect(tokenx.LPAREN, "(")
+	cond := p.parseCondition()
+	p.expect(tokenx.RPAREN, ")")
+	then := p.parseBlock()
+
+	return &ast.If{Pos: pos(start), Cond: cond, Then: then}
+}
+
+func (p *Parser) parseWhile() ast.Stmt {
+	start := p.currentToken
+	p.nextToken()
+
+	p.expect(tokenx.LPAREN, "(")
+	cond := p.parseCondition()
+	p.expect(tokenx.RPAREN, ")")
+	body := p.parseBlock()
+
+	return &ast.While{Pos: pos(start), Cond: cond, Body: body}
+}
+
+func (p *Parser) parseBlock() *ast.Block {
+	block := &ast.Block{Pos: pos(p.currentToken)}
+	if p.currentToken.Type != tokenx.LBRACE {
+		p.errorf(p.currentToken, "expected {, got %s", p.currentToken.Type)
+		return block
+	}
+	p.nextToken()
+
+	for p.currentToken.Type != tokenx.RBRACE && p.currentToken.Type != tokenx.EOF {
+		if s := p.parseStatement(); s != nil {
+			block.Stmts = append(block.Stmts, s)
+		}
+	}
+
+	if p.currentToken.Type == tokenx.RBRACE {
+		p.nextToken()
+	} else {
+		p.errorf(p.currentToken, "expected }, got %s", p.currentToken.Type)
+	}
+	return block
+}
+
+func (p *Parser) parseCondition() ast.Expr {
+	x := p.parseExpr()
+	switch p.currentToken.Type {
+	case tokenx.LT, tokenx.GT, tokenx.LTE, tokenx.GTE, tokenx.EQ, tokenx.NOT_EQ:
+		op := p.currentToken
+		p.nextToken()
+		y := p.parseExpr()
+		return &ast.Binary{Pos: pos(op), Op: op.Type, X: x, Y: y}
+	}
+	return x
+}
+
+func (p *Parser) parseExpr() ast.Expr {
+	x := p.parseProduct()
+	for p.currentToken.Type == tokenx.PLUS || p.currentToken.Type == tokenx.MINUS {
+		op := p.currentToken
+		p.nextToken()
+		y := p.parseProduct()
+		x = &ast.Binary{Pos: pos(op), Op: op.Type, X: x, Y: y}
+	}
+	return x
+}
+
+func (p *Parser) parseProduct() ast.Expr {
+	x := p.parseFactor()
+	for p.currentToken.Type == tokenx.ASTERISK || p.currentToken.Type == tokenx.SLASH {
+		op := p.currentToken
+		p.nextToken()
+		y := p.parseFactor()
+		x = &ast.Binary{Pos: pos(op), Op: op.Type, X: x, Y: y}
+	}
+	return x
+}
+
+func (p *Parser) parseFactor() ast.Expr {
+	tok := p.currentToken
+	switch tok.Type {
+	case tokenx.INTEGER:
+		p.nextToken()
+		value, err := strconv.ParseInt(tok.Lit, 10, 64)
+		if err != nil {
+			p.errorf(tok, "invalid integer %q", tok.Lit)
+		}
+		return &ast.IntLit{Pos: pos(tok), Value: value}
+	case tokenx.ID:
+		p.nextToken()
+		return &ast.Ident{Pos: pos(tok), Name: tok.Lit}
+	case tokenx.LPAREN:
+		p.nextToken()
+		expr := p.parseExpr()
+		p.expect(tokenx.RPAREN, ")")
+		return expr
+	default:
+		p.errorf(tok, "expected expression, got %s (%q)", tok.Type, tok.Lit)
+		if tok.Type != tokenx.EOF {
+			p.nextToken()
+		}
+		return nil
+	}
+}
+
+// Parse returns the parsed statements and any diagnostics. It never prints.
+func (p *Parser) Parse() ([]ast.Stmt, []tokenx.Diagnostic) {
+	stmts := p.parseProgram()
+	return stmts, p.errors
 }

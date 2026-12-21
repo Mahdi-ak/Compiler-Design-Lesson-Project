@@ -1,5 +1,7 @@
 package tokenx
 
+import "fmt"
+
 type TokenType string
 
 const (
@@ -49,4 +51,15 @@ type Token struct {
 	Pos  int // zero-based rune offset into the source
 	Line int // 1-based line
 	Col  int // 1-based column, one per rune
+}
+
+// Diagnostic is a source error located at a 1-based line and column.
+type Diagnostic struct {
+	Line int
+	Col  int
+	Msg  string
+}
+
+func (d Diagnostic) Error() string {
+	return fmt.Sprintf("%d:%d: %s", d.Line, d.Col, d.Msg)
 }

@@ -47,5 +47,9 @@ func main() {
 	}
 
 	p := parserx.New(tokens)
-	p.Parse()
+	stmts, diags := p.Parse()
+	_ = stmts
+	for _, d := range diags {
+		fmt.Fprintln(os.Stderr, d)
+	}
 }
