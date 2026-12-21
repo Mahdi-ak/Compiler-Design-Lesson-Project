@@ -132,7 +132,7 @@ func (l *Lexer) NextToken() tokenx.Token {
 		for unicode.IsDigit(l.peek()) {
 			l.advance()
 		}
-		if l.peek() == '.' {
+		if l.peek() == '.' && l.position+1 < len(l.input) && unicode.IsDigit(l.input[l.position+1]) {
 			l.advance()
 			for unicode.IsDigit(l.peek()) {
 				l.advance()

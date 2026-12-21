@@ -112,3 +112,16 @@ func TestClosedString(t *testing.T) {
 	toks := collect(t, `"ok"`)
 	checkToken(t, toks[0], tokenx.STRING, `"ok"`, 0, 1, 1)
 }
+
+func TestTrailingDecimalPoint(t *testing.T) {
+	toks := collect(t, "999.")
+	checkToken(t, toks[0], tokenx.INTEGER, "999", 0, 1, 1)
+	checkToken(t, toks[1], tokenx.ILLEGAL, ".", 3, 1, 4)
+	checkToken(t, toks[2], tokenx.EOF, "", 4, 1, 5)
+}
+
+func TestRealWithFraction(t *testing.T) {
+	toks := collect(t, "999.0")
+	checkToken(t, toks[0], tokenx.REAL, "999.0", 0, 1, 1)
+	checkToken(t, toks[1], tokenx.EOF, "", 5, 1, 6)
+}
