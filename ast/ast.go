@@ -5,6 +5,31 @@ import "compiler/tokenx"
 // Pos is a 1-based source position.
 type Pos struct{ Line, Col int }
 
+// Type is the static type of an expression or variable.
+type Type int
+
+const (
+	Invalid Type = iota
+	Int
+	Real
+	String
+	Bool
+)
+
+func (t Type) String() string {
+	switch t {
+	case Int:
+		return "int"
+	case Real:
+		return "real"
+	case String:
+		return "string"
+	case Bool:
+		return "bool"
+	}
+	return "invalid"
+}
+
 // Expr is any expression node. Stmt is any statement node.
 type Expr interface{ Position() Pos }
 type Stmt interface{ Position() Pos }

@@ -144,3 +144,99 @@ func TestSameScopeDuplicate(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestTypeInference(t *testing.T) {
+	stmts := parse(t, `var i = 1; var r = 1.5; var s = "a"; var b = true;`)
+	c, diags := Check(stmts)
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	want := []ast.Type{ast.Int, ast.Real, ast.String, ast.Bool}
+	for i, s := range stmts {
+		decl := s.(*ast.VarDecl)
+		if got := c.Types[decl.Value]; got != want[i] {
+			t.Errorf("%s inferred %s, want %s", decl.Name, got, want[i])
+		}
+	}
+}
+
+func TestTypeRuleTable(t *testing.T) {
+	tests := []struct {
+		src string
+		err bool
+	}{
+		// unary minus
+		{"var x = -1;", false},
+		{"var x = -1.5;", false},
+		{"var x = -true;", true},
+		{"var x = -\"a\";", true},
+		// arithmetic
+		{"var x = 1 + 2;", false},
+		{"var x = 1 + 2.5;", false},
+		{"var x = 2.5 + 1;", false},
+		{"var x = 2.5 + 2.5;", false},
+		{"var x = \"a\" + \"b\";", false},
+		{"var x = \"a\" + 1;", true},
+		{"var x = true + 1;", true},
+		{"var x = \"a\" - \"b\";", true},
+		{"var x = 1 * 2.5;", false},
+		{"var x = 4 / 2;", false},
+		// comparisons
+		{"var x = 1 < 2;", false},
+		{"var x = 1 < 2.5;", false},
+		{"var x = 2.5 >= 1;", false},
+		{"var x = true < 1;", true},
+		// equality
+		{"var x = 1 == 1;", false},
+		{"var x = 1 == 1.5;", false},
+		{"var x = \"a\" == \"b\";", false},
+		{"var x = true == false;", false},
+		{"var x = \"a\" == 1;", true},
+		{"var x = 1 != 2.5;", false},
+		// logical
+		{"var x = true && false;", false},
+		{"var x = true || false;", false},
+		{"var x = true && 1;", true},
+		// assignment
+		{"var x = 1; x = 2;", false},
+		{"var x = 1.5; x = 3;", false},
+		{"var x = 1; x = 2.5;", true},
+		{"var x = 1; x = \"a\";", true},
+		// conditions
+		{"if (true) {}", false},
+		{"while (false) {}", false},
+		{"if (1) {}", true},
+		{"while (1) {}", true},
+	}
+	for _, tt := range tests {
+		_, diags := Check(parse(t, tt.src))
+		if (len(diags) > 0) != tt.err {
+			t.Errorf("%q: got %v, want error=%v", tt.src, diags, tt.err)
+		}
+	}
+}
+
+func TestWideningPreservesVariableType(t *testing.T) {
+	stmts := parse(t, "var x = 1.5; x = 3;")
+	c, diags := Check(stmts)
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	sym := c.Resolved[stmts[1].(*ast.Assign).Target]
+	if sym == nil || sym.Type != ast.Real {
+		t.Fatalf("x became %+v, want real", sym)
+	}
+	if got := c.Types[stmts[1].(*ast.Assign).Value]; got != ast.Int {
+		t.Fatalf("assigned expression is %s, want int", got)
+	}
+}
+
+func TestSuppressFollowOnTypeErrors(t *testing.T) {
+	_, diags := Check(parse(t, "var x = 1 + true; x = 2;"))
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want only the operand error: %v", len(diags), diags)
+	}
+	if _, diags := Check(parse(t, "var x = y + 1;")); len(diags) != 1 {
+		t.Fatalf("undeclared operand should give one error, got %v", diags)
+	}
+}
