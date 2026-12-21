@@ -183,3 +183,69 @@ func TestParseEmptyInput(t *testing.T) {
 		t.Fatalf("got %d statements, %d diagnostics", len(stmts), len(diags))
 	}
 }
+
+func litCol(t *testing.T, src string, e ast.Expr, lexeme string) {
+	t.Helper()
+	want := strings.Index(src, lexeme) + 1
+	if got := e.Position(); got.Line != 1 || got.Col != want {
+		t.Errorf("%T position = %d:%d, want 1:%d", e, got.Line, got.Col, want)
+	}
+}
+
+func TestParseLiterals(t *testing.T) {
+	src := `var a = 42; var b = 3.5; var s = "hi"; var t = true; var f = false;`
+	stmts, diags := parse(t, src)
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	if len(stmts) != 5 {
+		t.Fatalf("got %d statements, want 5", len(stmts))
+	}
+
+	if lit, ok := stmts[0].(*ast.VarDecl).Value.(*ast.IntLit); !ok || lit.Value != 42 {
+		t.Fatalf("statement 0: got %T, want IntLit(42)", stmts[0].(*ast.VarDecl).Value)
+	} else {
+		litCol(t, src, lit, "42")
+	}
+	if lit, ok := stmts[1].(*ast.VarDecl).Value.(*ast.RealLit); !ok || lit.Value != 3.5 {
+		t.Fatalf("statement 1: got %T, want RealLit(3.5)", stmts[1].(*ast.VarDecl).Value)
+	} else {
+		litCol(t, src, lit, "3.5")
+	}
+	if lit, ok := stmts[2].(*ast.VarDecl).Value.(*ast.StringLit); !ok || lit.Value != "hi" {
+		t.Fatalf("statement 2: got %T, want StringLit(hi)", stmts[2].(*ast.VarDecl).Value)
+	} else {
+		litCol(t, src, lit, `"hi"`)
+	}
+	if lit, ok := stmts[3].(*ast.VarDecl).Value.(*ast.BoolLit); !ok || lit.Value != true {
+		t.Fatalf("statement 3: got %T, want BoolLit(true)", stmts[3].(*ast.VarDecl).Value)
+	} else {
+		litCol(t, src, lit, "true")
+	}
+	if lit, ok := stmts[4].(*ast.VarDecl).Value.(*ast.BoolLit); !ok || lit.Value != false {
+		t.Fatalf("statement 4: got %T, want BoolLit(false)", stmts[4].(*ast.VarDecl).Value)
+	} else {
+		litCol(t, src, lit, "false")
+	}
+}
+
+func TestNumericConversionError(t *testing.T) {
+	toks := []tokenx.Token{
+		{Type: tokenx.KEYWORD_VAR, Lit: "var", Line: 1, Col: 1},
+		{Type: tokenx.ID, Lit: "x", Line: 1, Col: 5},
+		{Type: tokenx.ASSIGN, Lit: "=", Line: 1, Col: 7},
+		{Type: tokenx.INTEGER, Lit: "99999999999999999999", Line: 1, Col: 9},
+		{Type: tokenx.SEMICOLON, Lit: ";", Line: 1, Col: 29},
+		{Type: tokenx.EOF, Line: 1, Col: 30},
+	}
+	stmts, diags := New(toks).Parse()
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(diags), diags)
+	}
+	if diags[0].Line != 1 || diags[0].Col != 9 {
+		t.Fatalf("diagnostic at %d:%d, want 1:9", diags[0].Line, diags[0].Col)
+	}
+	if len(stmts) != 1 || stmts[0].(*ast.VarDecl).Value != nil {
+		t.Fatalf("failed conversion should not produce a zero value")
+	}
+}

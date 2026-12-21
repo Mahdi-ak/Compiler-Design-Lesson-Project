@@ -16,6 +16,21 @@ type IntLit struct {
 	Value int64
 }
 
+type RealLit struct {
+	Pos   Pos
+	Value float64
+}
+
+type StringLit struct {
+	Pos   Pos
+	Value string
+}
+
+type BoolLit struct {
+	Pos   Pos
+	Value bool
+}
+
 type Ident struct {
 	Pos  Pos
 	Name string
@@ -66,10 +81,13 @@ type While struct {
 	Body *Block
 }
 
-func (e *IntLit) Position() Pos { return e.Pos }
-func (e *Ident) Position() Pos  { return e.Pos }
-func (e *Unary) Position() Pos  { return e.Pos }
-func (e *Binary) Position() Pos { return e.Pos }
+func (e *IntLit) Position() Pos    { return e.Pos }
+func (e *RealLit) Position() Pos   { return e.Pos }
+func (e *StringLit) Position() Pos { return e.Pos }
+func (e *BoolLit) Position() Pos   { return e.Pos }
+func (e *Ident) Position() Pos     { return e.Pos }
+func (e *Unary) Position() Pos     { return e.Pos }
+func (e *Binary) Position() Pos    { return e.Pos }
 
 func (s *VarDecl) Position() Pos { return s.Pos }
 func (s *Assign) Position() Pos  { return s.Pos }

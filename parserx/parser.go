@@ -207,8 +207,26 @@ func (p *Parser) parseFactor() ast.Expr {
 		value, err := strconv.ParseInt(tok.Lit, 10, 64)
 		if err != nil {
 			p.errorf(tok, "invalid integer %q", tok.Lit)
+			return nil
 		}
 		return &ast.IntLit{Pos: pos(tok), Value: value}
+	case tokenx.REAL:
+		p.nextToken()
+		value, err := strconv.ParseFloat(tok.Lit, 64)
+		if err != nil {
+			p.errorf(tok, "invalid real %q", tok.Lit)
+			return nil
+		}
+		return &ast.RealLit{Pos: pos(tok), Value: value}
+	case tokenx.STRING:
+		p.nextToken()
+		return &ast.StringLit{Pos: pos(tok), Value: tok.Lit[1 : len(tok.Lit)-1]}
+	case tokenx.KEYWORD_TRUE:
+		p.nextToken()
+		return &ast.BoolLit{Pos: pos(tok), Value: true}
+	case tokenx.KEYWORD_FALSE:
+		p.nextToken()
+		return &ast.BoolLit{Pos: pos(tok), Value: false}
 	case tokenx.ID:
 		p.nextToken()
 		return &ast.Ident{Pos: pos(tok), Name: tok.Lit}
