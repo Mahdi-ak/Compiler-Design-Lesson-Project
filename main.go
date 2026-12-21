@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"compiler/lexer"
 	"compiler/parserx"
 	"compiler/sema"
@@ -9,40 +8,66 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 func main() {
-	info, err := os.Stdin.Stat()
-	if err != nil {
-		fmt.Println("error:", err)
-		return
-	}
-
-	var input string
-	if (info.Mode() & os.ModeCharDevice) != 0 {
-		scanner := bufio.NewScanner(os.Stdin)
-		var all string
-		for scanner.Scan() {
-			all += scanner.Text() + "\n"
-		}
-		input = all
-	} else {
-		bytes, _ := io.ReadAll(os.Stdin)
-		input = string(bytes)
-	}
-
-	if input == "" {
-		input = "var1 123 45.67 _ok 999. .notok abc_123\n\t42\n"
-	}
-
-	_, diags := analyze(input)
-	for _, d := range diags {
-		fmt.Fprintln(os.Stderr, d)
-	}
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-// analyze runs the front end and stops at the first failing stage.
-func analyze(src string) (*sema.Checker, []tokenx.Diagnostic) {
+// run is the whole CLI: it reads one optional path or stdin and returns
+// the process exit status.
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	tokensMode := false
+	var paths []string
+	for _, arg := range args {
+		switch {
+		case arg == "-tokens":
+			tokensMode = true
+		case strings.HasPrefix(arg, "-"):
+			fmt.Fprintf(stderr, "unknown option %q\n", arg)
+			return 1
+		default:
+			paths = append(paths, arg)
+		}
+	}
+	if len(paths) > 1 {
+		fmt.Fprintln(stderr, "expected at most one source path")
+		return 1
+	}
+
+	var src []byte
+	if len(paths) == 1 {
+		data, err := os.ReadFile(paths[0])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		src = data
+	} else {
+		data, err := io.ReadAll(stdin)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		src = data
+	}
+
+	if tokensMode {
+		return printTokens(string(src), stdout, stderr)
+	}
+
+	_, diags := analyze(string(src))
+	for _, d := range diags {
+		fmt.Fprintln(stderr, d)
+	}
+	if len(diags) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func lexAll(src string) (*lexer.Lexer, []tokenx.Token) {
 	lex := lexer.New(src)
 	var tokens []tokenx.Token
 	for {
@@ -52,6 +77,29 @@ func analyze(src string) (*sema.Checker, []tokenx.Diagnostic) {
 			break
 		}
 	}
+	return lex, tokens
+}
+
+func printTokens(src string, stdout, stderr io.Writer) int {
+	lex, tokens := lexAll(src)
+	for _, tok := range tokens {
+		if tok.Type == tokenx.EOF {
+			break
+		}
+		fmt.Fprintf(stdout, "%d:%d: %s %q\n", tok.Line, tok.Col, tok.Type, tok.Lit)
+	}
+	if errs := lex.Errors(); len(errs) > 0 {
+		for _, d := range errs {
+			fmt.Fprintln(stderr, d)
+		}
+		return 1
+	}
+	return 0
+}
+
+// analyze runs the front end and stops at the first failing stage.
+func analyze(src string) (*sema.Checker, []tokenx.Diagnostic) {
+	lex, tokens := lexAll(src)
 	if errs := lex.Errors(); len(errs) > 0 {
 		return nil, errs
 	}
