@@ -83,9 +83,20 @@ func (l *Lexer) emit(t tokenx.TokenType) tokenx.Token {
 	return tok
 }
 
-func (l *Lexer) skipWhitespace() {
-	for !l.eof() && unicode.IsSpace(l.peek()) {
-		l.advance()
+// skipTrivia consumes whitespace and // comments up to a newline or EOF.
+func (l *Lexer) skipTrivia() {
+	for !l.eof() {
+		if unicode.IsSpace(l.peek()) {
+			l.advance()
+			continue
+		}
+		if l.peek() == '/' && l.position+1 < len(l.input) && l.input[l.position+1] == '/' {
+			for !l.eof() && l.peek() != '\n' {
+				l.advance()
+			}
+			continue
+		}
+		break
 	}
 }
 
@@ -97,7 +108,7 @@ func lookupKeyword(word string) tokenx.TokenType {
 }
 
 func (l *Lexer) NextToken() tokenx.Token {
-	l.skipWhitespace()
+	l.skipTrivia()
 
 	if l.eof() {
 		return tokenx.Token{Type: tokenx.EOF, Pos: l.position, Line: l.line, Col: l.col}

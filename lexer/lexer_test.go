@@ -64,3 +64,32 @@ func TestMultilinePositions(t *testing.T) {
 	checkToken(t, toks[5], tokenx.KEYWORD_VAR, "var", 11, 2, 1)
 	checkToken(t, toks[6], tokenx.ID, "y", 15, 2, 5)
 }
+
+func TestAdjacentComments(t *testing.T) {
+	toks := collect(t, "// a\n// b\nx")
+	checkToken(t, toks[0], tokenx.ID, "x", 10, 3, 1)
+}
+
+func TestCommentAfterCode(t *testing.T) {
+	toks := collect(t, "x // c\ny")
+	checkToken(t, toks[0], tokenx.ID, "x", 0, 1, 1)
+	checkToken(t, toks[1], tokenx.ID, "y", 7, 2, 1)
+}
+
+func TestDivisionIsNotComment(t *testing.T) {
+	toks := collect(t, "6 / 2")
+	checkToken(t, toks[0], tokenx.INTEGER, "6", 0, 1, 1)
+	checkToken(t, toks[1], tokenx.SLASH, "/", 2, 1, 3)
+	checkToken(t, toks[2], tokenx.INTEGER, "2", 4, 1, 5)
+}
+
+func TestSlashesInsideString(t *testing.T) {
+	toks := collect(t, `"http://x"`)
+	checkToken(t, toks[0], tokenx.STRING, `"http://x"`, 0, 1, 1)
+}
+
+func TestCommentAtEOF(t *testing.T) {
+	toks := collect(t, "x // trailing")
+	checkToken(t, toks[0], tokenx.ID, "x", 0, 1, 1)
+	checkToken(t, toks[1], tokenx.EOF, "", 13, 1, 14)
+}
