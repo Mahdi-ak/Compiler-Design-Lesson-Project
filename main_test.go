@@ -158,3 +158,20 @@ func TestCLITokenOutputFailsOnLexicalError(t *testing.T) {
 		t.Fatalf("got (%q, %q)", out, errOut)
 	}
 }
+
+func TestCLIPrintsAndRuns(t *testing.T) {
+	out, errOut, code := runCLI(t, `print(1 + 2);`)
+	if out != "3\n" || errOut != "" || code != 0 {
+		t.Fatalf("got (%q, %q, %d)", out, errOut, code)
+	}
+}
+
+func TestCLIRuntimeError(t *testing.T) {
+	out, errOut, code := runCLI(t, `print(1); print(1 / 0);`)
+	if out != "1\n" || code != 1 {
+		t.Fatalf("got (%q, %d)", out, code)
+	}
+	if !strings.Contains(errOut, "1:19: division by zero") {
+		t.Fatalf("stderr = %q", errOut)
+	}
+}

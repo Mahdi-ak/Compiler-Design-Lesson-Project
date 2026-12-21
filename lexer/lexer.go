@@ -32,6 +32,7 @@ var keywords = map[string]tokenx.TokenType{
 	"else":   tokenx.KEYWORD_ELSE,
 	"while":  tokenx.KEYWORD_WHILE,
 	"return": tokenx.KEYWORD_RETURN,
+	"print":  tokenx.KEYWORD_PRINT,
 	"true":   tokenx.KEYWORD_TRUE,
 	"false":  tokenx.KEYWORD_FALSE,
 }

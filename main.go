@@ -1,6 +1,8 @@
 package main
 
 import (
+	"compiler/ast"
+	"compiler/interp"
 	"compiler/lexer"
 	"compiler/parserx"
 	"compiler/sema"
@@ -57,11 +59,19 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return printTokens(string(src), stdout, stderr)
 	}
 
-	_, diags := analyze(string(src))
+	prog, diags := analyze(string(src))
 	for _, d := range diags {
 		fmt.Fprintln(stderr, d)
 	}
 	if len(diags) > 0 {
+		return 1
+	}
+
+	runtimeDiags := interp.New(stdout).Run(prog.stmts)
+	for _, d := range runtimeDiags {
+		fmt.Fprintln(stderr, d)
+	}
+	if len(runtimeDiags) > 0 {
 		return 1
 	}
 	return 0
@@ -97,8 +107,14 @@ func printTokens(src string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// program is a successfully checked source file.
+type program struct {
+	stmts   []ast.Stmt
+	checked *sema.Checker
+}
+
 // analyze runs the front end and stops at the first failing stage.
-func analyze(src string) (*sema.Checker, []tokenx.Diagnostic) {
+func analyze(src string) (*program, []tokenx.Diagnostic) {
 	lex, tokens := lexAll(src)
 	if errs := lex.Errors(); len(errs) > 0 {
 		return nil, errs
@@ -113,5 +129,5 @@ func analyze(src string) (*sema.Checker, []tokenx.Diagnostic) {
 	if len(semaErrs) > 0 {
 		return nil, semaErrs
 	}
-	return checked, nil
+	return &program{stmts: stmts, checked: checked}, nil
 }

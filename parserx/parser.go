@@ -79,6 +79,8 @@ func (p *Parser) parseStatement() ast.Stmt {
 		stmt = p.parseIf()
 	case tokenx.KEYWORD_WHILE:
 		stmt = p.parseWhile()
+	case tokenx.KEYWORD_PRINT:
+		stmt = p.parsePrint()
 	case tokenx.ID:
 		stmt = p.parseAssignment()
 	case tokenx.LBRACE:
@@ -106,7 +108,7 @@ func (p *Parser) synchronize() {
 			p.nextToken()
 			return
 		case tokenx.KEYWORD_VAR, tokenx.KEYWORD_IF, tokenx.KEYWORD_WHILE,
-			tokenx.KEYWORD_FUNC, tokenx.KEYWORD_RETURN,
+			tokenx.KEYWORD_FUNC, tokenx.KEYWORD_RETURN, tokenx.KEYWORD_PRINT,
 			tokenx.RBRACE:
 			return
 		}
@@ -185,6 +187,18 @@ func (p *Parser) parseWhile() ast.Stmt {
 	body := p.parseBlock()
 
 	return &ast.While{Pos: pos(start), Cond: cond, Body: body}
+}
+
+func (p *Parser) parsePrint() ast.Stmt {
+	start := p.currentToken
+	p.nextToken()
+
+	p.expect(tokenx.LPAREN, "(")
+	value := p.parseExpr()
+	p.expect(tokenx.RPAREN, ")")
+	p.expect(tokenx.SEMICOLON, ";")
+
+	return &ast.Print{Pos: pos(start), Value: value}
 }
 
 func (p *Parser) parseBlock() *ast.Block {

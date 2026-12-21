@@ -18,6 +18,7 @@ const (
 	KEYWORD_ELSE   TokenType = "ELSE"
 	KEYWORD_WHILE  TokenType = "WHILE"
 	KEYWORD_RETURN TokenType = "RETURN"
+	KEYWORD_PRINT  TokenType = "PRINT"
 	KEYWORD_TRUE   TokenType = "TRUE"
 	KEYWORD_FALSE  TokenType = "FALSE"
 

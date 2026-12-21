@@ -259,5 +259,7 @@ func (c *Checker) checkStmt(s ast.Stmt) {
 	case *ast.While:
 		c.checkCondition(s.Cond)
 		c.checkStmt(s.Body)
+	case *ast.Print:
+		c.checkExpr(s.Value)
 	}
 }

@@ -102,6 +102,8 @@ func dumpStmt(s ast.Stmt) string {
 		return out
 	case *ast.While:
 		return fmt.Sprintf("while %s %s", dumpExpr(s.Cond), dumpStmt(s.Body))
+	case *ast.Print:
+		return fmt.Sprintf("print %s", dumpExpr(s.Value))
 	default:
 		return fmt.Sprintf("<%T>", s)
 	}
@@ -456,5 +458,15 @@ func TestBangOnNumberStillParses(t *testing.T) {
 	_, diags := parse(t, "var x = !1;")
 	if len(diags) != 0 {
 		t.Fatalf("!1 is a type error, not a syntax error: %v", diags)
+	}
+}
+
+func TestParsePrint(t *testing.T) {
+	stmts, diags := parse(t, "print(1 + 2);")
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	if got := dumpProgram(stmts); got != "print (+@1:9 1 2)" {
+		t.Fatalf("got %q", got)
 	}
 }

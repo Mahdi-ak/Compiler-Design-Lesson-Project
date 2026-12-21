@@ -106,6 +106,11 @@ type While struct {
 	Body *Block
 }
 
+type Print struct {
+	Pos   Pos
+	Value Expr
+}
+
 func (e *IntLit) Position() Pos    { return e.Pos }
 func (e *RealLit) Position() Pos   { return e.Pos }
 func (e *StringLit) Position() Pos { return e.Pos }
@@ -119,3 +124,4 @@ func (s *Assign) Position() Pos  { return s.Pos }
 func (s *Block) Position() Pos   { return s.Pos }
 func (s *If) Position() Pos      { return s.Pos }
 func (s *While) Position() Pos   { return s.Pos }
+func (s *Print) Position() Pos   { return s.Pos }
