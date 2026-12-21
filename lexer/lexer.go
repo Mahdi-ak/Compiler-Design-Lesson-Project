@@ -5,11 +5,20 @@ import (
 	"unicode"
 )
 
+// Lexer turns source text into tokens. It tracks a 1-based line and column
+// alongside the zero-based rune offset of every token.
 type Lexer struct {
 	input    []rune
-	position int
-	start    int
-	width    int
+	position int // index of the next rune
+	start    int // index where the current token starts
+
+	line int // 1-based line of the next rune
+	col  int // 1-based column of the next rune
+
+	startLine int
+	startCol  int
+
+	prevCR bool // previous rune was \r, so \r\n counts as one line break
 }
 
 var keywords = map[string]tokenx.TokenType{
@@ -24,7 +33,7 @@ var keywords = map[string]tokenx.TokenType{
 }
 
 func New(input string) *Lexer {
-	return &Lexer{input: []rune(input)}
+	return &Lexer{input: []rune(input), line: 1, col: 1}
 }
 
 func (l *Lexer) peek() rune {
@@ -34,14 +43,26 @@ func (l *Lexer) peek() rune {
 	return l.input[l.position]
 }
 
-func (l *Lexer) next() rune {
+// advance consumes one rune and updates the line/column counters.
+func (l *Lexer) advance() rune {
 	if l.position >= len(l.input) {
-		l.width = 0
 		return 0
 	}
 	ch := l.input[l.position]
 	l.position++
-	l.width = 1
+	switch ch {
+	case '\r':
+		l.line++
+		l.col = 1
+	case '\n':
+		if !l.prevCR {
+			l.line++
+			l.col = 1
+		}
+	default:
+		l.col++
+	}
+	l.prevCR = ch == '\r'
 	return ch
 }
 
@@ -51,16 +72,21 @@ func (l *Lexer) eof() bool {
 
 func (l *Lexer) emit(t tokenx.TokenType) tokenx.Token {
 	lit := string(l.input[l.start:l.position])
-	tok := tokenx.Token{Type: t, Lit: lit, Pos: l.start}
+	tok := tokenx.Token{
+		Type: t,
+		Lit:  lit,
+		Pos:  l.start,
+		Line: l.startLine,
+		Col:  l.startCol,
+	}
 	l.start = l.position
 	return tok
 }
 
 func (l *Lexer) skipWhitespace() {
-	for unicode.IsSpace(l.peek()) && !l.eof() {
-		l.next()
+	for !l.eof() && unicode.IsSpace(l.peek()) {
+		l.advance()
 	}
-	l.start = l.position
 }
 
 func lookupKeyword(word string) tokenx.TokenType {
@@ -74,85 +100,88 @@ func (l *Lexer) NextToken() tokenx.Token {
 	l.skipWhitespace()
 
 	if l.eof() {
-		return tokenx.Token{Type: tokenx.EOF, Lit: "", Pos: l.position}
+		return tokenx.Token{Type: tokenx.EOF, Pos: l.position, Line: l.line, Col: l.col}
 	}
 
-	ch := l.peek()
 	l.start = l.position
+	l.startLine = l.line
+	l.startCol = l.col
+
+	ch := l.peek()
 
 	switch {
 	case unicode.IsLetter(ch) || ch == '_':
 		for unicode.IsLetter(l.peek()) || unicode.IsDigit(l.peek()) || l.peek() == '_' {
-			l.next()
+			l.advance()
 		}
 		literal := string(l.input[l.start:l.position])
 		return l.emit(lookupKeyword(literal))
 
 	case unicode.IsDigit(ch):
 		for unicode.IsDigit(l.peek()) {
-			l.next()
+			l.advance()
 		}
 		if l.peek() == '.' {
-			l.next()
+			l.advance()
 			for unicode.IsDigit(l.peek()) {
-				l.next()
+				l.advance()
 			}
 			return l.emit(tokenx.REAL)
 		}
 		return l.emit(tokenx.INTEGER)
 
 	case ch == '"':
-		l.next()
+		l.advance()
 		for !l.eof() && l.peek() != '"' {
-			l.next()
+			l.advance()
 		}
 		if !l.eof() {
-			l.next()
+			l.advance()
 		}
 		return l.emit(tokenx.STRING)
 
 	default:
-		l.next()
+		l.advance()
 
 		switch ch {
 		case '=':
 			if l.peek() == '=' {
-				l.next()
+				l.advance()
 				return l.emit(tokenx.EQ)
 			}
 			return l.emit(tokenx.ASSIGN)
 
 		case '!':
 			if l.peek() == '=' {
-				l.next()
+				l.advance()
 				return l.emit(tokenx.NOT_EQ)
 			}
 			return l.emit(tokenx.ILLEGAL)
 
 		case '<':
 			if l.peek() == '=' {
-				l.next()
+				l.advance()
 				return l.emit(tokenx.LTE)
 			}
 			return l.emit(tokenx.LT)
 
 		case '>':
 			if l.peek() == '=' {
-				l.next()
+				l.advance()
 				return l.emit(tokenx.GTE)
 			}
 			return l.emit(tokenx.GT)
 
 		case '&':
 			if l.peek() == '&' {
-				l.next()
+				l.advance()
 				return l.emit(tokenx.AND)
 			}
 			return l.emit(tokenx.ILLEGAL)
 
 		case '|':
 			if l.peek() == '|' {
-				l.next()
+				l.advance()
 				return l.emit(tokenx.OR)
 			}
 			return l.emit(tokenx.ILLEGAL)

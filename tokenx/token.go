@@ -46,5 +46,7 @@ const (
 type Token struct {
 	Type TokenType
 	Lit  string
-	Pos  int
+	Pos  int // zero-based rune offset into the source
+	Line int // 1-based line
+	Col  int // 1-based column, one per rune
 }

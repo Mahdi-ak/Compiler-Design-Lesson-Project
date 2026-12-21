@@ -1,0 +1,66 @@
+package lexer
+
+import (
+	"compiler/tokenx"
+	"testing"
+)
+
+func collect(t *testing.T, src string) []tokenx.Token {
+	t.Helper()
+	l := New(src)
+	var toks []tokenx.Token
+	for {
+		tok := l.NextToken()
+		toks = append(toks, tok)
+		if tok.Type == tokenx.EOF {
+			return toks
+		}
+	}
+}
+
+func checkToken(t *testing.T, tok tokenx.Token, typ tokenx.TokenType, lit string, pos, line, col int) {
+	t.Helper()
+	if tok.Type != typ || tok.Lit != lit || tok.Pos != pos || tok.Line != line || tok.Col != col {
+		t.Fatalf("got %s %q pos=%d line=%d col=%d, want %s %q pos=%d line=%d col=%d",
+			tok.Type, tok.Lit, tok.Pos, tok.Line, tok.Col, typ, lit, pos, line, col)
+	}
+}
+
+func TestEmptyInput(t *testing.T) {
+	toks := collect(t, "")
+	if len(toks) != 1 {
+		t.Fatalf("got %d tokens, want only EOF", len(toks))
+	}
+	checkToken(t, toks[0], tokenx.EOF, "", 0, 1, 1)
+}
+
+func TestUnicodeName(t *testing.T) {
+	toks := collect(t, "café")
+	checkToken(t, toks[0], tokenx.ID, "café", 0, 1, 1)
+	checkToken(t, toks[1], tokenx.EOF, "", 4, 1, 5)
+}
+
+func TestTabsCountOneColumnEach(t *testing.T) {
+	toks := collect(t, "\t\tvar")
+	checkToken(t, toks[0], tokenx.KEYWORD_VAR, "var", 2, 1, 3)
+}
+
+func TestCRLFIsOneLineBreak(t *testing.T) {
+	toks := collect(t, "a\r\nb")
+	checkToken(t, toks[0], tokenx.ID, "a", 0, 1, 1)
+	checkToken(t, toks[1], tokenx.ID, "b", 3, 2, 1)
+	checkToken(t, toks[2], tokenx.EOF, "", 4, 2, 2)
+}
+
+func TestFinalNewline(t *testing.T) {
+	toks := collect(t, "x\n")
+	checkToken(t, toks[0], tokenx.ID, "x", 0, 1, 1)
+	checkToken(t, toks[1], tokenx.EOF, "", 2, 2, 1)
+}
+
+func TestMultilinePositions(t *testing.T) {
+	toks := collect(t, "var x = 1;\nvar y = 2;")
+	checkToken(t, toks[0], tokenx.KEYWORD_VAR, "var", 0, 1, 1)
+	checkToken(t, toks[5], tokenx.KEYWORD_VAR, "var", 11, 2, 1)
+	checkToken(t, toks[6], tokenx.ID, "y", 15, 2, 5)
+}
