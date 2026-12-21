@@ -4,6 +4,7 @@ import (
 	"compiler/ast"
 	"compiler/tokenx"
 	"fmt"
+	"slices"
 	"strconv"
 )
 
@@ -124,7 +125,7 @@ func (p *Parser) parseIf() ast.Stmt {
 	p.nextToken()
 
 	p.expect(tokenx.LPAREN, "(")
-	cond := p.parseCondition()
+	cond := p.parseExpr()
 	p.expect(tokenx.RPAREN, ")")
 	then := p.parseBlock()
 
@@ -136,7 +137,7 @@ func (p *Parser) parseWhile() ast.Stmt {
 	p.nextToken()
 
 	p.expect(tokenx.LPAREN, "(")
-	cond := p.parseCondition()
+	cond := p.parseExpr()
 	p.expect(tokenx.RPAREN, ")")
 	body := p.parseBlock()
 
@@ -165,38 +166,47 @@ func (p *Parser) parseBlock() *ast.Block {
 	return block
 }
 
-func (p *Parser) parseCondition() ast.Expr {
-	x := p.parseExpr()
-	switch p.currentToken.Type {
-	case tokenx.LT, tokenx.GT, tokenx.LTE, tokenx.GTE, tokenx.EQ, tokenx.NOT_EQ:
+func (p *Parser) parseBinary(operands func() ast.Expr, ops ...tokenx.TokenType) ast.Expr {
+	x := operands()
+	for slices.Contains(ops, p.currentToken.Type) {
 		op := p.currentToken
 		p.nextToken()
-		y := p.parseExpr()
-		return &ast.Binary{Pos: pos(op), Op: op.Type, X: x, Y: y}
+		x = &ast.Binary{Pos: pos(op), Op: op.Type, X: x, Y: operands()}
 	}
 	return x
 }
 
 func (p *Parser) parseExpr() ast.Expr {
-	x := p.parseProduct()
-	for p.currentToken.Type == tokenx.PLUS || p.currentToken.Type == tokenx.MINUS {
-		op := p.currentToken
-		p.nextToken()
-		y := p.parseProduct()
-		x = &ast.Binary{Pos: pos(op), Op: op.Type, X: x, Y: y}
-	}
-	return x
+	return p.parseBinary(p.parseAnd, tokenx.OR)
+}
+
+func (p *Parser) parseAnd() ast.Expr {
+	return p.parseBinary(p.parseEquality, tokenx.AND)
+}
+
+func (p *Parser) parseEquality() ast.Expr {
+	return p.parseBinary(p.parseRelation, tokenx.EQ, tokenx.NOT_EQ)
+}
+
+func (p *Parser) parseRelation() ast.Expr {
+	return p.parseBinary(p.parseSum, tokenx.LT, tokenx.GT, tokenx.LTE, tokenx.GTE)
+}
+
+func (p *Parser) parseSum() ast.Expr {
+	return p.parseBinary(p.parseProduct, tokenx.PLUS, tokenx.MINUS)
 }
 
 func (p *Parser) parseProduct() ast.Expr {
-	x := p.parseFactor()
-	for p.currentToken.Type == tokenx.ASTERISK || p.currentToken.Type == tokenx.SLASH {
+	return p.parseBinary(p.parseUnary, tokenx.ASTERISK, tokenx.SLASH)
+}
+
+func (p *Parser) parseUnary() ast.Expr {
+	if p.currentToken.Type == tokenx.MINUS {
 		op := p.currentToken
 		p.nextToken()
-		y := p.parseFactor()
-		x = &ast.Binary{Pos: pos(op), Op: op.Type, X: x, Y: y}
+		return &ast.Unary{Pos: pos(op), Op: op.Type, X: p.parseUnary()}
 	}
-	return x
+	return p.parseFactor()
 }
 
 func (p *Parser) parseFactor() ast.Expr {

@@ -59,10 +59,16 @@ func dumpExpr(e ast.Expr) string {
 		return "<nil>"
 	case *ast.IntLit:
 		return fmt.Sprintf("%d", e.Value)
+	case *ast.RealLit:
+		return fmt.Sprintf("%g", e.Value)
+	case *ast.StringLit:
+		return fmt.Sprintf("%q", e.Value)
+	case *ast.BoolLit:
+		return fmt.Sprintf("%t", e.Value)
 	case *ast.Ident:
 		return e.Name
 	case *ast.Unary:
-		return fmt.Sprintf("(%s %s)", sym(e.Op), dumpExpr(e.X))
+		return fmt.Sprintf("(%s@%d:%d %s)", sym(e.Op), e.Pos.Line, e.Pos.Col, dumpExpr(e.X))
 	case *ast.Binary:
 		return fmt.Sprintf("(%s@%d:%d %s %s)", sym(e.Op), e.Pos.Line, e.Pos.Col, dumpExpr(e.X), dumpExpr(e.Y))
 	default:
@@ -247,5 +253,49 @@ func TestNumericConversionError(t *testing.T) {
 	}
 	if len(stmts) != 1 || stmts[0].(*ast.VarDecl).Value != nil {
 		t.Fatalf("failed conversion should not produce a zero value")
+	}
+}
+
+func TestParseFullPrecedence(t *testing.T) {
+	stmts, diags := parse(t, "var x = true || false && 1 + 2 * -3 < 4 == false;")
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	want := "(||@1:14 true (&&@1:23 false (==@1:41 (<@1:37 (+@1:28 1 (*@1:32 2 (-@1:34 3))) 4) false)))"
+	if got := dumpProgram(stmts); got != "var x = "+want {
+		t.Fatalf("got %q, want %q", got, "var x = "+want)
+	}
+}
+
+func TestParseLeftAssociativeSubtraction(t *testing.T) {
+	stmts, diags := parse(t, "var x = 8 - 3 - 1;")
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	want := "var x = (-@1:15 (-@1:11 8 3) 1)"
+	if got := dumpProgram(stmts); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestParseChainedUnaryMinus(t *testing.T) {
+	stmts, diags := parse(t, "var x = --3;")
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	want := "var x = (-@1:9 (-@1:10 3))"
+	if got := dumpProgram(stmts); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestParseParenthesesOverridePrecedence(t *testing.T) {
+	stmts, diags := parse(t, "var x = 8 - (3 - 1);")
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	want := "var x = (-@1:11 8 (-@1:16 3 1))"
+	if got := dumpProgram(stmts); got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
