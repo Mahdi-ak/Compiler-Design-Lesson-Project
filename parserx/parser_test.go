@@ -83,6 +83,9 @@ func dumpStmt(s ast.Stmt) string {
 	case *ast.Assign:
 		return fmt.Sprintf("%s = %s", s.Name, dumpExpr(s.Value))
 	case *ast.Block:
+		if len(s.Stmts) == 0 {
+			return "{}"
+		}
 		var parts []string
 		for _, inner := range s.Stmts {
 			parts = append(parts, dumpStmt(inner))
@@ -297,5 +300,47 @@ func TestParseParenthesesOverridePrecedence(t *testing.T) {
 	want := "var x = (-@1:11 8 (-@1:16 3 1))"
 	if got := dumpProgram(stmts); got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestParseNestedIfElse(t *testing.T) {
+	src := "if (a) { if (b) { x = 1; } else { x = 2; } } else { x = 3; }"
+	stmts, diags := parse(t, src)
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	want := "if a { if b { x = 1 } else { x = 2 } } else { x = 3 }"
+	if got := dumpProgram(stmts); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestParseWhileFlag(t *testing.T) {
+	stmts, diags := parse(t, "while (flag) {}")
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	if got := dumpProgram(stmts); got != "while flag {}" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestParseNumericConditionIsSyntaxOK(t *testing.T) {
+	_, diags := parse(t, "if (1) {}")
+	if len(diags) != 0 {
+		t.Fatalf("numeric condition must parse, got %v", diags)
+	}
+}
+
+func TestParseUnbracedElseRejected(t *testing.T) {
+	_, diags := parse(t, "if (a) { x = 1; } else x = 2;")
+	found := false
+	for _, d := range diags {
+		if strings.Contains(d.Msg, "expected { after else") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected an unbraced-else diagnostic, got %v", diags)
 	}
 }

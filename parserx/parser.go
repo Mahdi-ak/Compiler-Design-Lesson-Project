@@ -129,7 +129,17 @@ func (p *Parser) parseIf() ast.Stmt {
 	p.expect(tokenx.RPAREN, ")")
 	then := p.parseBlock()
 
-	return &ast.If{Pos: pos(start), Cond: cond, Then: then}
+	var els *ast.Block
+	if p.currentToken.Type == tokenx.KEYWORD_ELSE {
+		p.nextToken()
+		if p.currentToken.Type == tokenx.LBRACE {
+			els = p.parseBlock()
+		} else {
+			p.errorf(p.currentToken, "expected { after else, got %s", p.currentToken.Type)
+		}
+	}
+
+	return &ast.If{Pos: pos(start), Cond: cond, Then: then, Else: els}
 }
 
 func (p *Parser) parseWhile() ast.Stmt {
