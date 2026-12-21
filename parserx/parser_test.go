@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func parse(t *testing.T, src string) ([]ast.Stmt, []tokenx.Diagnostic) {
@@ -342,5 +343,68 @@ func TestParseUnbracedElseRejected(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected an unbraced-else diagnostic, got %v", diags)
+	}
+}
+
+func TestRecoveryKeepsFollowingDeclaration(t *testing.T) {
+	stmts, diags := parse(t, "var x = ; var y = 2;")
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(diags), diags)
+	}
+	if len(stmts) != 2 {
+		t.Fatalf("got %d statements, want the broken x and the kept y", len(stmts))
+	}
+	y, ok := stmts[1].(*ast.VarDecl)
+	if !ok || y.Name != "y" {
+		t.Fatalf("following declaration was lost: %#v", stmts[1])
+	}
+	if lit, ok := y.Value.(*ast.IntLit); !ok || lit.Value != 2 {
+		t.Fatalf("y initializer = %#v", y.Value)
+	}
+}
+
+func TestMissingSemicolonBeforeKeyword(t *testing.T) {
+	for _, src := range []string{
+		"var x = 1 var y = 2;",
+		"var x = 1 if (a) {}",
+		"var x = 1 while (a) {}",
+	} {
+		stmts, diags := parse(t, src)
+		if len(diags) != 1 {
+			t.Fatalf("%q: got %d diagnostics, want 1: %v", src, len(diags), diags)
+		}
+		if len(stmts) != 2 {
+			t.Fatalf("%q: got %d statements, want 2", src, len(stmts))
+		}
+	}
+}
+
+func TestTwoIndependentErrors(t *testing.T) {
+	_, diags := parse(t, "var x = ; var y = ;")
+	if len(diags) != 2 {
+		t.Fatalf("got %d diagnostics, want 2: %v", len(diags), diags)
+	}
+}
+
+func TestMissingBrace(t *testing.T) {
+	_, diags := parse(t, "if (a) { var x = 1;")
+	if len(diags) == 0 {
+		t.Fatal("expected a diagnostic for the missing }")
+	}
+}
+
+func TestStrayBracesTerminate(t *testing.T) {
+	done := make(chan int, 1)
+	go func() {
+		_, diags := parse(t, strings.Repeat("}", 100))
+		done <- len(diags)
+	}()
+	select {
+	case n := <-done:
+		if n != 100 {
+			t.Fatalf("got %d diagnostics for 100 stray braces", n)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("parser did not terminate on stray braces")
 	}
 }

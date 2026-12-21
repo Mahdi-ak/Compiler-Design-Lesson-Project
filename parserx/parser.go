@@ -68,24 +68,48 @@ func (p *Parser) parseProgram() []ast.Stmt {
 }
 
 func (p *Parser) parseStatement() ast.Stmt {
+	before := len(p.errors)
+	var stmt ast.Stmt
+
 	switch p.currentToken.Type {
 	case tokenx.KEYWORD_VAR:
-		return p.parseVarDecl()
+		stmt = p.parseVarDecl()
 	case tokenx.KEYWORD_IF:
-		return p.parseIf()
+		stmt = p.parseIf()
 	case tokenx.KEYWORD_WHILE:
-		return p.parseWhile()
+		stmt = p.parseWhile()
 	case tokenx.ID:
-		return p.parseAssignment()
+		stmt = p.parseAssignment()
 	case tokenx.LBRACE:
-		return p.parseBlock()
+		stmt = p.parseBlock()
 	case tokenx.SEMICOLON:
 		p.nextToken()
-		return nil
 	default:
 		p.errorf(p.currentToken, "unexpected %s (%q)", p.currentToken.Type, p.currentToken.Lit)
 		p.nextToken()
-		return nil
+	}
+
+	if len(p.errors) > before {
+		p.synchronize()
+	}
+	return stmt
+}
+
+// synchronize skips the rest of a broken statement. It consumes a
+// semicolon, stops before a token that can start a new statement and
+// leaves } and EOF for the enclosing block or program.
+func (p *Parser) synchronize() {
+	for p.currentToken.Type != tokenx.EOF {
+		switch p.currentToken.Type {
+		case tokenx.SEMICOLON:
+			p.nextToken()
+			return
+		case tokenx.KEYWORD_VAR, tokenx.KEYWORD_IF, tokenx.KEYWORD_WHILE,
+			tokenx.KEYWORD_FUNC, tokenx.KEYWORD_RETURN,
+			tokenx.RBRACE:
+			return
+		}
+		p.nextToken()
 	}
 }
 
@@ -103,7 +127,11 @@ func (p *Parser) parseVarDecl() ast.Stmt {
 
 	p.expect(tokenx.ASSIGN, "=")
 	value := p.parseExpr()
-	p.expect(tokenx.SEMICOLON, ";")
+	if value == nil {
+		p.synchronize()
+	} else {
+		p.expect(tokenx.SEMICOLON, ";")
+	}
 
 	return &ast.VarDecl{Pos: pos(start), Name: name, Value: value}
 }
@@ -115,7 +143,11 @@ func (p *Parser) parseAssignment() ast.Stmt {
 
 	p.expect(tokenx.ASSIGN, "=")
 	value := p.parseExpr()
-	p.expect(tokenx.SEMICOLON, ";")
+	if value == nil {
+		p.synchronize()
+	} else {
+		p.expect(tokenx.SEMICOLON, ";")
+	}
 
 	return &ast.Assign{Pos: pos(start), Name: name, Value: value}
 }
@@ -257,9 +289,6 @@ func (p *Parser) parseFactor() ast.Expr {
 		return expr
 	default:
 		p.errorf(tok, "expected expression, got %s (%q)", tok.Type, tok.Lit)
-		if tok.Type != tokenx.EOF {
-			p.nextToken()
-		}
 		return nil
 	}
 }
