@@ -46,6 +46,13 @@ func main() {
 		fmt.Printf("Type: %-10s | Lit: %q | Pos: %d\n", tok.Type, tok.Lit, tok.Pos)
 	}
 
+	if errs := lex.Errors(); len(errs) > 0 {
+		for _, d := range errs {
+			fmt.Fprintln(os.Stderr, d)
+		}
+		return
+	}
+
 	p := parserx.New(tokens)
 	stmts, diags := p.Parse()
 	_ = stmts

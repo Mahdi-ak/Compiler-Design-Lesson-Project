@@ -408,3 +408,23 @@ func TestStrayBracesTerminate(t *testing.T) {
 		t.Fatal("parser did not terminate on stray braces")
 	}
 }
+
+func TestMissingExpressionLocation(t *testing.T) {
+	_, diags := parse(t, "var x = ;")
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(diags), diags)
+	}
+	if got := diags[0].Error(); got != `1:9: expected expression, got SEMICOLON (";")` {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestEOFLocation(t *testing.T) {
+	_, diags := parse(t, "var x = 1")
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(diags), diags)
+	}
+	if got := diags[0].Error(); got != `1:10: expected ;, got EOF ("")` {
+		t.Fatalf("got %q", got)
+	}
+}

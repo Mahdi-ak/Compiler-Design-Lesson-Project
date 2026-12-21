@@ -2,6 +2,7 @@ package lexer
 
 import (
 	"compiler/tokenx"
+	"fmt"
 	"unicode"
 )
 
@@ -19,6 +20,8 @@ type Lexer struct {
 	startCol  int
 
 	prevCR bool // previous rune was \r, so \r\n counts as one line break
+
+	errors []tokenx.Diagnostic
 }
 
 var keywords = map[string]tokenx.TokenType{
@@ -64,6 +67,19 @@ func (l *Lexer) advance() rune {
 	}
 	l.prevCR = ch == '\r'
 	return ch
+}
+
+func (l *Lexer) errorf(format string, args ...any) {
+	l.errors = append(l.errors, tokenx.Diagnostic{
+		Line: l.startLine,
+		Col:  l.startCol,
+		Msg:  fmt.Sprintf(format, args...),
+	})
+}
+
+// Errors returns the lexical diagnostics produced so far.
+func (l *Lexer) Errors() []tokenx.Diagnostic {
+	return l.errors
 }
 
 func (l *Lexer) eof() bool {
@@ -147,6 +163,7 @@ func (l *Lexer) NextToken() tokenx.Token {
 			l.advance()
 		}
 		if l.eof() {
+			l.errorf("unterminated string")
 			return l.emit(tokenx.ILLEGAL)
 		}
 		l.advance()
@@ -168,6 +185,7 @@ func (l *Lexer) NextToken() tokenx.Token {
 				l.advance()
 				return l.emit(tokenx.NOT_EQ)
 			}
+			l.errorf("unexpected character %q", ch)
 			return l.emit(tokenx.ILLEGAL)
 
 		case '<':
@@ -189,6 +207,7 @@ func (l *Lexer) NextToken() tokenx.Token {
 				l.advance()
 				return l.emit(tokenx.AND)
 			}
+			l.errorf("unexpected character %q", ch)
 			return l.emit(tokenx.ILLEGAL)
 
 		case '|':
@@ -196,6 +215,7 @@ func (l *Lexer) NextToken() tokenx.Token {
 				l.advance()
 				return l.emit(tokenx.OR)
 			}
+			l.errorf("unexpected character %q", ch)
 			return l.emit(tokenx.ILLEGAL)
 
 		case '+':
@@ -223,6 +243,7 @@ func (l *Lexer) NextToken() tokenx.Token {
 			return l.emit(tokenx.COLON)
 
 		default:
+			l.errorf("unexpected character %q", ch)
 			return l.emit(tokenx.ILLEGAL)
 		}
 	}

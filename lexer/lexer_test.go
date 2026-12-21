@@ -125,3 +125,29 @@ func TestRealWithFraction(t *testing.T) {
 	checkToken(t, toks[0], tokenx.REAL, "999.0", 0, 1, 1)
 	checkToken(t, toks[1], tokenx.EOF, "", 5, 1, 6)
 }
+
+func TestIllegalCharacterDiagnostic(t *testing.T) {
+	l := New("var x = @;")
+	for l.NextToken().Type != tokenx.EOF {
+	}
+	errs := l.Errors()
+	if len(errs) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(errs), errs)
+	}
+	if got := errs[0].Error(); got != "1:9: unexpected character '@'" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestUnterminatedStringDiagnostic(t *testing.T) {
+	l := New(`var s = "oops`)
+	for l.NextToken().Type != tokenx.EOF {
+	}
+	errs := l.Errors()
+	if len(errs) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %v", len(errs), errs)
+	}
+	if got := errs[0].Error(); got != "1:9: unterminated string" {
+		t.Fatalf("got %q", got)
+	}
+}
