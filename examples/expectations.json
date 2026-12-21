@@ -1,0 +1,14 @@
+{
+  "countdown.src": {"stage": "run", "stdout": "3\n2\n1\n", "stderr": "", "status": 0},
+  "scope.src": {"stage": "run", "stdout": "2\n1\n", "stderr": "", "status": 0},
+  "widen.src": {"stage": "run", "stdout": "1.5\n", "stderr": "", "status": 0},
+  "short.src": {"stage": "run", "stdout": "false\n", "stderr": "", "status": 0},
+  "text.src": {"stage": "run", "stdout": "a\nb\n", "stderr": "", "status": 0},
+  "factorial.src": {"stage": "run", "stdout": "120\n", "stderr": "", "status": 0},
+  "zero.src": {"stage": "run", "stdout": "", "stderr": "1:9: division by zero\n", "status": 1},
+  "quote.src": {"stage": "lex", "stdout": "", "stderr": "1:9: unterminated string\n", "status": 1},
+  "syntax.src": {"stage": "parse", "stdout": "", "stderr": "1:9: expected expression, got SEMICOLON (\";\")\n", "status": 1},
+  "type.src": {"stage": "sema", "stdout": "", "stderr": "1:12: cannot assign real to int\n", "status": 1},
+  "capture.src": {"stage": "sema", "stdout": "", "stderr": "1:35: undeclared variable \"x\"\n", "status": 1},
+  "path.src": {"stage": "sema", "stdout": "", "stderr": "1:1: missing return in function \"f\"\n", "status": 1}
+}
