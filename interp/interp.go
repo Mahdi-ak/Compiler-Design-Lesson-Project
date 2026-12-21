@@ -52,6 +52,8 @@ type scope map[string]Value
 type Interp struct {
 	out    io.Writer
 	scopes []scope
+	funcs  map[string]*ast.FuncDecl
+	ret    *Value // set by a return statement, propagated by blocks and loops
 }
 
 func New(out io.Writer) *Interp {
@@ -62,9 +64,18 @@ func New(out io.Writer) *Interp {
 // output written before it stays written. It returns at most one diagnostic.
 func (in *Interp) Run(stmts []ast.Stmt) []tokenx.Diagnostic {
 	in.scopes = []scope{{}}
+	in.funcs = map[string]*ast.FuncDecl{}
+	for _, s := range stmts {
+		if fn, ok := s.(*ast.FuncDecl); ok {
+			in.funcs[fn.Name] = fn
+		}
+	}
 	for _, s := range stmts {
 		if d := in.execStmt(s); d != nil {
 			return []tokenx.Diagnostic{*d}
+		}
+		if in.ret != nil {
+			break
 		}
 	}
 	return nil
@@ -116,6 +127,9 @@ func (in *Interp) execStmt(s ast.Stmt) *tokenx.Diagnostic {
 				in.pop()
 				return d
 			}
+			if in.ret != nil {
+				break
+			}
 		}
 		in.pop()
 	case *ast.If:
@@ -141,6 +155,9 @@ func (in *Interp) execStmt(s ast.Stmt) *tokenx.Diagnostic {
 			if d := in.execStmt(s.Body); d != nil {
 				return d
 			}
+			if in.ret != nil {
+				return nil
+			}
 		}
 	case *ast.Print:
 		v, d := in.eval(s.Value)
@@ -148,6 +165,17 @@ func (in *Interp) execStmt(s ast.Stmt) *tokenx.Diagnostic {
 			return d
 		}
 		fmt.Fprintln(in.out, v.String())
+	case *ast.ExprStmt:
+		_, d := in.eval(s.X)
+		return d
+	case *ast.Return:
+		v, d := in.eval(s.Value)
+		if d != nil {
+			return d
+		}
+		in.ret = &v
+	case *ast.FuncDecl:
+		// Collected in Run.
 	}
 	return nil
 }
@@ -185,8 +213,70 @@ func (in *Interp) eval(e ast.Expr) (Value, *tokenx.Diagnostic) {
 		return Value{}, diag(e.Pos, "unsupported unary operator %s", e.Op)
 	case *ast.Binary:
 		return in.evalBinary(e)
+	case *ast.Call:
+		return in.call(e)
 	}
 	return Value{}, nil
+}
+
+// call runs a function in a fresh frame. The caller's scopes and pending
+// return are saved and restored, so recursion keeps caller temporaries.
+func (in *Interp) call(e *ast.Call) (Value, *tokenx.Diagnostic) {
+	fn, ok := in.funcs[e.Name]
+	if !ok {
+		return Value{}, diag(e.Pos, "unknown function %q", e.Name)
+	}
+
+	args := make([]Value, len(e.Args))
+	for i, a := range e.Args {
+		v, d := in.eval(a)
+		if d != nil {
+			return Value{}, d
+		}
+		args[i] = v
+	}
+
+	frame := scope{}
+	for i, param := range fn.Params {
+		if i >= len(args) {
+			break
+		}
+		v := args[i]
+		if param.Type == ast.Real && v.Type == ast.Int {
+			v = RealVal(float64(v.Int))
+		}
+		frame[param.Name] = v
+	}
+
+	savedScopes, savedRet := in.scopes, in.ret
+	in.scopes = []scope{frame}
+	in.ret = nil
+
+	var runtimeDiag *tokenx.Diagnostic
+	for _, s := range fn.Body.Stmts {
+		if runtimeDiag = in.execStmt(s); runtimeDiag != nil {
+			break
+		}
+		if in.ret != nil {
+			break
+		}
+	}
+
+	var result Value
+	if in.ret != nil {
+		result = *in.ret
+	} else {
+		result = Value{Type: ast.Invalid}
+	}
+
+	in.scopes, in.ret = savedScopes, savedRet
+	if runtimeDiag != nil {
+		return Value{}, runtimeDiag
+	}
+	if fn.ReturnType == ast.Real && result.Type == ast.Int {
+		result = RealVal(float64(result.Int))
+	}
+	return result, nil
 }
 
 func (in *Interp) evalBinary(e *ast.Binary) (Value, *tokenx.Diagnostic) {

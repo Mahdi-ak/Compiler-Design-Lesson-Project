@@ -5,6 +5,7 @@ import (
 	"compiler/lexer"
 	"compiler/parserx"
 	"compiler/tokenx"
+	"strings"
 	"testing"
 )
 
@@ -251,5 +252,63 @@ func TestLogicalNot(t *testing.T) {
 	}
 	if _, diags := Check(parse(t, "var x = true != false;")); len(diags) != 0 {
 		t.Fatalf("!= must survive unary !: %v", diags)
+	}
+}
+
+func checkOK(t *testing.T, src string) *Checker {
+	t.Helper()
+	c, diags := Check(parse(t, src))
+	if len(diags) != 0 {
+		t.Fatalf("%q: unexpected diagnostics: %v", src, diags)
+	}
+	return c
+}
+
+func wantError(t *testing.T, src, substr string) {
+	t.Helper()
+	_, diags := Check(parse(t, src))
+	if len(diags) == 0 {
+		t.Fatalf("%q: expected an error", src)
+	}
+	for _, d := range diags {
+		if strings.Contains(d.Msg, substr) {
+			return
+		}
+	}
+	t.Fatalf("%q: got %v, want an error containing %q", src, diags, substr)
+}
+
+func TestFunctionsAccepted(t *testing.T) {
+	for _, src := range []string{
+		"func add(a: int, b: int): int { return a + b; } print(add(1, 2));",
+		"func fact(n: int): int { if (n <= 1) { return 1; } return n * fact(n - 1); } print(fact(5));",
+		"func f(): int { return g(); } func g(): int { return 1; }",
+		"func f(): int { return 1; } print(f());",
+		"func inc(x: int): int { return x + 1; } print(inc(inc(1)));",
+		"func f(b: bool): int { if (b) { return 1; } else { return 2; } }",
+		"func f(b: bool): int { if (b) { return 1; } return 2; }",
+		"func f(): int { return 1; } f();",
+	} {
+		checkOK(t, src)
+	}
+}
+
+func TestFunctionErrors(t *testing.T) {
+	tests := []struct{ src, want string }{
+		{"func f(): int { return 1; } func f(): int { return 2; }", "duplicate function"},
+		{"func f(x: int, x: int): int { return x; }", "duplicate parameter"},
+		{"func f(): int { return g(); }", "unknown function"},
+		{"func f(x: int): int { return x; } var y = f();", "expects 1 arguments, got 0"},
+		{"func f(x: int): int { return x; } var y = f(1.5);", "cannot pass"},
+		{"func f(): int { return \"a\"; }", "cannot return"},
+		{"func f(): int { func g(): int { return 1; } return 0; }", "top level"},
+		{"return 1;", "return outside"},
+		{"var x = 1; func f(): int { return x; }", `undeclared variable "x"`},
+		{"func g(): int { var y = 1; return f(); } func f(): int { return y; }", `undeclared variable "y"`},
+		{"func f(b: bool): int { if (b) { return 1; } }", "missing return"},
+		{"func f(): int { while (true) { return 1; } }", "missing return"},
+	}
+	for _, tt := range tests {
+		wantError(t, tt.src, tt.want)
 	}
 }

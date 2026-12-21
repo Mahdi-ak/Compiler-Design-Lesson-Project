@@ -74,6 +74,12 @@ type Binary struct {
 	Y   Expr
 }
 
+type Call struct {
+	Pos  Pos
+	Name string
+	Args []Expr
+}
+
 // Statements
 
 type VarDecl struct {
@@ -111,6 +117,31 @@ type Print struct {
 	Value Expr
 }
 
+type Return struct {
+	Pos   Pos
+	Value Expr
+}
+
+// ExprStmt is a call used as a statement.
+type ExprStmt struct {
+	Pos Pos
+	X   Expr
+}
+
+type Param struct {
+	Pos  Pos
+	Name string
+	Type Type
+}
+
+type FuncDecl struct {
+	Pos        Pos
+	Name       string
+	Params     []Param
+	ReturnType Type
+	Body       *Block
+}
+
 func (e *IntLit) Position() Pos    { return e.Pos }
 func (e *RealLit) Position() Pos   { return e.Pos }
 func (e *StringLit) Position() Pos { return e.Pos }
@@ -118,10 +149,14 @@ func (e *BoolLit) Position() Pos   { return e.Pos }
 func (e *Ident) Position() Pos     { return e.Pos }
 func (e *Unary) Position() Pos     { return e.Pos }
 func (e *Binary) Position() Pos    { return e.Pos }
+func (e *Call) Position() Pos      { return e.Pos }
 
-func (s *VarDecl) Position() Pos { return s.Pos }
-func (s *Assign) Position() Pos  { return s.Pos }
-func (s *Block) Position() Pos   { return s.Pos }
-func (s *If) Position() Pos      { return s.Pos }
-func (s *While) Position() Pos   { return s.Pos }
-func (s *Print) Position() Pos   { return s.Pos }
+func (s *VarDecl) Position() Pos  { return s.Pos }
+func (s *Assign) Position() Pos   { return s.Pos }
+func (s *Block) Position() Pos    { return s.Pos }
+func (s *If) Position() Pos       { return s.Pos }
+func (s *While) Position() Pos    { return s.Pos }
+func (s *Print) Position() Pos    { return s.Pos }
+func (s *Return) Position() Pos   { return s.Pos }
+func (s *ExprStmt) Position() Pos { return s.Pos }
+func (s *FuncDecl) Position() Pos { return s.Pos }

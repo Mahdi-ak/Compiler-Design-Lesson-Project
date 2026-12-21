@@ -15,9 +15,21 @@ type Symbol struct {
 	Slot int
 }
 
+// FuncSig is a function's checked signature.
+type FuncSig struct {
+	Name   string
+	Params []ast.Param
+	Return ast.Type
+	Pos    ast.Pos
+}
+
 type Checker struct {
 	scopes   []map[string]*Symbol
 	nextSlot int
+
+	funcs       map[string]*FuncSig
+	currentFunc *FuncSig
+	inFunction  bool
 
 	// Resolved maps every identifier use to its declaration.
 	Resolved map[*ast.Ident]*Symbol
@@ -31,13 +43,96 @@ func Check(stmts []ast.Stmt) (*Checker, []tokenx.Diagnostic) {
 	c := &Checker{
 		Resolved: map[*ast.Ident]*Symbol{},
 		Types:    map[ast.Expr]ast.Type{},
+		funcs:    map[string]*FuncSig{},
 	}
+
+	// Signatures first, so calls work in any order.
+	for _, s := range stmts {
+		if fn, ok := s.(*ast.FuncDecl); ok {
+			c.declareFunc(fn)
+		}
+	}
+
 	c.pushScope()
 	for _, s := range stmts {
+		if fn, ok := s.(*ast.FuncDecl); ok {
+			c.checkFuncBody(fn)
+			continue
+		}
 		c.checkStmt(s)
 	}
 	c.popScope()
 	return c, c.errors
+}
+
+func (c *Checker) declareFunc(fn *ast.FuncDecl) {
+	if _, exists := c.funcs[fn.Name]; exists {
+		c.errorf(fn.Pos, "duplicate function %q", fn.Name)
+		return
+	}
+	c.funcs[fn.Name] = &FuncSig{Name: fn.Name, Params: fn.Params, Return: fn.ReturnType, Pos: fn.Pos}
+}
+
+// checkFuncBody checks a function in isolation: it can see the function
+// signatures, its parameters and its own locals, nothing else.
+func (c *Checker) checkFuncBody(fn *ast.FuncDecl) {
+	sig := c.funcs[fn.Name]
+	if sig == nil || sig.Pos != fn.Pos {
+		sig = &FuncSig{Name: fn.Name, Params: fn.Params, Return: fn.ReturnType, Pos: fn.Pos}
+	}
+
+	savedScopes := c.scopes
+	savedFunc := c.currentFunc
+	savedInFunc := c.inFunction
+
+	c.scopes = nil
+	c.pushScope()
+	seen := map[string]bool{}
+	for _, param := range fn.Params {
+		if seen[param.Name] {
+			c.errorf(param.Pos, "duplicate parameter %q", param.Name)
+			continue
+		}
+		seen[param.Name] = true
+		c.scopes[0][param.Name] = &Symbol{Name: param.Name, Type: param.Type, Pos: param.Pos, Slot: c.nextSlot}
+		c.nextSlot++
+	}
+	c.currentFunc = sig
+	c.inFunction = true
+
+	for _, s := range fn.Body.Stmts {
+		c.checkStmt(s)
+	}
+	if !blockReturns(fn.Body) {
+		c.errorf(fn.Pos, "missing return in function %q", fn.Name)
+	}
+
+	c.currentFunc = savedFunc
+	c.inFunction = savedInFunc
+	c.scopes = savedScopes
+}
+
+// blockReturns reports whether a block is guaranteed to return, being
+// conservative about loops.
+func blockReturns(b *ast.Block) bool {
+	for _, s := range b.Stmts {
+		if stmtReturns(s) {
+			return true
+		}
+	}
+	return false
+}
+
+func stmtReturns(s ast.Stmt) bool {
+	switch s := s.(type) {
+	case *ast.Return:
+		return true
+	case *ast.Block:
+		return blockReturns(s)
+	case *ast.If:
+		return s.Else != nil && blockReturns(s.Then) && blockReturns(s.Else)
+	}
+	return false
 }
 
 func (c *Checker) pushScope() {
@@ -143,6 +238,26 @@ func (c *Checker) inferExpr(e ast.Expr) ast.Type {
 		}
 		c.errorf(e.Pos, "unsupported unary operator %s", e.Op)
 		return ast.Invalid
+	case *ast.Call:
+		sig := c.funcs[e.Name]
+		if sig == nil {
+			c.errorf(e.Pos, "unknown function %q", e.Name)
+			for _, a := range e.Args {
+				c.checkExpr(a)
+			}
+			return ast.Invalid
+		}
+		if len(e.Args) != len(sig.Params) {
+			c.errorf(e.Pos, "function %q expects %d arguments, got %d", e.Name, len(sig.Params), len(e.Args))
+		}
+		for i, a := range e.Args {
+			at := c.checkExpr(a)
+			if i < len(sig.Params) && !assignable(at, sig.Params[i].Type) {
+				c.errorf(a.Position(), "cannot pass %s to parameter %q of %q (want %s)",
+					at, sig.Params[i].Name, e.Name, sig.Params[i].Type)
+			}
+		}
+		return sig.Return
 	case *ast.Binary:
 		x := c.checkExpr(e.X)
 		y := c.checkExpr(e.Y)
@@ -261,5 +376,22 @@ func (c *Checker) checkStmt(s ast.Stmt) {
 		c.checkStmt(s.Body)
 	case *ast.Print:
 		c.checkExpr(s.Value)
+	case *ast.ExprStmt:
+		c.checkExpr(s.X)
+	case *ast.Return:
+		if !c.inFunction || c.currentFunc == nil {
+			c.errorf(s.Pos, "return outside a function")
+			return
+		}
+		t := c.checkExpr(s.Value)
+		if !assignable(t, c.currentFunc.Return) {
+			where := s.Pos
+			if s.Value != nil {
+				where = s.Value.Position()
+			}
+			c.errorf(where, "cannot return %s from function returning %s", t, c.currentFunc.Return)
+		}
+	case *ast.FuncDecl:
+		c.errorf(s.Pos, "function declarations must be at top level")
 	}
 }

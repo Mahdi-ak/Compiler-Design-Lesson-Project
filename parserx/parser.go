@@ -24,6 +24,13 @@ func New(tokens []tokenx.Token) *Parser {
 	return p
 }
 
+func (p *Parser) peekToken() tokenx.Token {
+	if p.currentIndex+1 < len(p.tokens) {
+		return p.tokens[p.currentIndex+1]
+	}
+	return tokenx.Token{Type: tokenx.EOF}
+}
+
 func (p *Parser) nextToken() {
 	p.currentIndex++
 	if p.currentIndex < len(p.tokens) {
@@ -82,7 +89,15 @@ func (p *Parser) parseStatement() ast.Stmt {
 	case tokenx.KEYWORD_PRINT:
 		stmt = p.parsePrint()
 	case tokenx.ID:
-		stmt = p.parseAssignment()
+		if p.peekToken().Type == tokenx.LPAREN {
+			stmt = p.parseCallStatement()
+		} else {
+			stmt = p.parseAssignment()
+		}
+	case tokenx.KEYWORD_FUNC:
+		stmt = p.parseFuncDecl()
+	case tokenx.KEYWORD_RETURN:
+		stmt = p.parseReturn()
 	case tokenx.LBRACE:
 		stmt = p.parseBlock()
 	case tokenx.SEMICOLON:
@@ -114,6 +129,103 @@ func (p *Parser) synchronize() {
 		}
 		p.nextToken()
 	}
+}
+
+func (p *Parser) parseFuncDecl() ast.Stmt {
+	start := p.currentToken
+	p.nextToken() // func
+
+	name := ""
+	if p.currentToken.Type == tokenx.ID {
+		name = p.currentToken.Lit
+		p.nextToken()
+	} else {
+		p.errorf(p.currentToken, "expected function name, got %s", p.currentToken.Type)
+	}
+
+	var params []ast.Param
+	p.expect(tokenx.LPAREN, "(")
+	if p.currentToken.Type != tokenx.RPAREN {
+		for {
+			params = append(params, p.parseParam())
+			if p.currentToken.Type != tokenx.COMMA {
+				break
+			}
+			p.nextToken()
+		}
+	}
+	p.expect(tokenx.RPAREN, ")")
+	p.expect(tokenx.COLON, ":")
+	ret := p.parseType()
+	body := p.parseBlock()
+
+	return &ast.FuncDecl{Pos: pos(start), Name: name, Params: params, ReturnType: ret, Body: body}
+}
+
+func (p *Parser) parseParam() ast.Param {
+	param := ast.Param{Pos: pos(p.currentToken)}
+	if p.currentToken.Type == tokenx.ID {
+		param.Name = p.currentToken.Lit
+		p.nextToken()
+	} else {
+		p.errorf(p.currentToken, "expected parameter name, got %s", p.currentToken.Type)
+	}
+	p.expect(tokenx.COLON, ":")
+	param.Type = p.parseType()
+	return param
+}
+
+func (p *Parser) parseType() ast.Type {
+	tok := p.currentToken
+	if tok.Type != tokenx.ID {
+		p.errorf(tok, "expected type, got %s", tok.Type)
+		return ast.Invalid
+	}
+	p.nextToken()
+	switch tok.Lit {
+	case "int":
+		return ast.Int
+	case "real":
+		return ast.Real
+	case "string":
+		return ast.String
+	case "bool":
+		return ast.Bool
+	}
+	p.errorf(tok, "unknown type %q", tok.Lit)
+	return ast.Invalid
+}
+
+func (p *Parser) parseReturn() ast.Stmt {
+	start := p.currentToken
+	p.nextToken()
+	value := p.parseExpr()
+	p.expect(tokenx.SEMICOLON, ";")
+	return &ast.Return{Pos: pos(start), Value: value}
+}
+
+func (p *Parser) parseCallStatement() ast.Stmt {
+	start := p.currentToken
+	call := p.parseCall()
+	p.expect(tokenx.SEMICOLON, ";")
+	return &ast.ExprStmt{Pos: pos(start), X: call}
+}
+
+func (p *Parser) parseCall() ast.Expr {
+	name := p.currentToken
+	p.nextToken() // ID
+	p.expect(tokenx.LPAREN, "(")
+
+	var args []ast.Expr
+	if p.currentToken.Type != tokenx.RPAREN {
+		args = append(args, p.parseExpr())
+		for p.currentToken.Type == tokenx.COMMA {
+			p.nextToken()
+			args = append(args, p.parseExpr())
+		}
+	}
+	p.expect(tokenx.RPAREN, ")")
+	return &ast.Call{Pos: pos(name), Name: name.Lit, Args: args}
 }
 
 func (p *Parser) parseVarDecl() ast.Stmt {
@@ -295,6 +407,9 @@ func (p *Parser) parseFactor() ast.Expr {
 		p.nextToken()
 		return &ast.BoolLit{Pos: pos(tok), Value: false}
 	case tokenx.ID:
+		if p.peekToken().Type == tokenx.LPAREN {
+			return p.parseCall()
+		}
 		p.nextToken()
 		return &ast.Ident{Pos: pos(tok), Name: tok.Lit}
 	case tokenx.LPAREN:

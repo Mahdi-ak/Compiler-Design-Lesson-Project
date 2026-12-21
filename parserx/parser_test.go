@@ -74,6 +74,12 @@ func dumpExpr(e ast.Expr) string {
 		return fmt.Sprintf("(%s@%d:%d %s)", sym(e.Op), e.Pos.Line, e.Pos.Col, dumpExpr(e.X))
 	case *ast.Binary:
 		return fmt.Sprintf("(%s@%d:%d %s %s)", sym(e.Op), e.Pos.Line, e.Pos.Col, dumpExpr(e.X), dumpExpr(e.Y))
+	case *ast.Call:
+		var parts []string
+		for _, a := range e.Args {
+			parts = append(parts, dumpExpr(a))
+		}
+		return fmt.Sprintf("%s(%s)", e.Name, strings.Join(parts, ", "))
 	default:
 		return fmt.Sprintf("<%T>", e)
 	}
@@ -104,6 +110,20 @@ func dumpStmt(s ast.Stmt) string {
 		return fmt.Sprintf("while %s %s", dumpExpr(s.Cond), dumpStmt(s.Body))
 	case *ast.Print:
 		return fmt.Sprintf("print %s", dumpExpr(s.Value))
+	case *ast.Return:
+		return "return " + dumpExpr(s.Value)
+	case *ast.ExprStmt:
+		return dumpExpr(s.X)
+	case *ast.FuncDecl:
+		var params []string
+		for _, param := range s.Params {
+			params = append(params, param.Name+":"+param.Type.String())
+		}
+		var body []string
+		for _, inner := range s.Body.Stmts {
+			body = append(body, dumpStmt(inner))
+		}
+		return fmt.Sprintf("func %s(%s): %s { %s }", s.Name, strings.Join(params, ", "), s.ReturnType, strings.Join(body, "; "))
 	default:
 		return fmt.Sprintf("<%T>", s)
 	}
@@ -468,5 +488,50 @@ func TestParsePrint(t *testing.T) {
 	}
 	if got := dumpProgram(stmts); got != "print (+@1:9 1 2)" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestParseFunction(t *testing.T) {
+	stmts, diags := parse(t, "func add(a: int, b: int): int { return a + b; }")
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	want := "func add(a:int, b:int): int { return (+@1:42 a b) }"
+	if got := dumpProgram(stmts); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestParseCalls(t *testing.T) {
+	stmts, diags := parse(t, "f(1, 2); var x = f(1); g();")
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	want := "f(1, 2); var x = f(1); g()"
+	if got := dumpProgram(stmts); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestParseTopLevelReturn(t *testing.T) {
+	stmts, diags := parse(t, "return 1;")
+	if len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+	if got := dumpProgram(stmts); got != "return 1" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestParseUnknownType(t *testing.T) {
+	_, diags := parse(t, "func f(x: foo): int { return 1; }")
+	found := false
+	for _, d := range diags {
+		if strings.Contains(d.Msg, `unknown type "foo"`) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("got %v", diags)
 	}
 }

@@ -145,3 +145,52 @@ func TestComparisonsAndEquality(t *testing.T) {
 		t.Fatalf("got %q", out)
 	}
 }
+
+func TestCallFramesSurviveRecursion(t *testing.T) {
+	out, diags := run(t, "func f(n: int): int { var x = n * 10; if (n <= 1) { return x; } return x + f(n - 1); } print(f(3));")
+	if len(diags) != 0 || out != "60\n" {
+		t.Fatalf("got (%q, %v)", out, diags)
+	}
+}
+
+func TestReturnThroughLoop(t *testing.T) {
+	out, diags := run(t, "func f(): int { var i = 0; while (i < 3) { i = i + 1; if (i == 2) { return i * 10; } } return -1; } print(f());")
+	if len(diags) != 0 || out != "20\n" {
+		t.Fatalf("got (%q, %v)", out, diags)
+	}
+}
+
+func TestReturnThroughNestedBlock(t *testing.T) {
+	out, diags := run(t, "func f(): int { { return 3; } } print(f());")
+	if len(diags) != 0 || out != "3\n" {
+		t.Fatalf("got (%q, %v)", out, diags)
+	}
+}
+
+func TestWideningAtArgumentsAndReturns(t *testing.T) {
+	out, diags := run(t, "func half(x: real): real { return x / 2; } print(half(3));")
+	if len(diags) != 0 || out != "1.5\n" {
+		t.Fatalf("got (%q, %v)", out, diags)
+	}
+}
+
+func TestZeroAndMultipleArgsWithNestedCalls(t *testing.T) {
+	out, diags := run(t, "func add(a: int, b: int): int { return a + b; } func inc(x: int): int { return x + 1; } func zero(): int { return 0; } print(add(inc(1), zero()));")
+	if len(diags) != 0 || out != "2\n" {
+		t.Fatalf("got (%q, %v)", out, diags)
+	}
+}
+
+func TestForwardCall(t *testing.T) {
+	out, diags := run(t, "func f(): int { return g(); } func g(): int { return 7; } print(f());")
+	if len(diags) != 0 || out != "7\n" {
+		t.Fatalf("got (%q, %v)", out, diags)
+	}
+}
+
+func TestFactorial(t *testing.T) {
+	out, diags := run(t, "func f(n: int): int { if (n <= 1) { return 1; } return n * f(n - 1); } print(f(5));")
+	if len(diags) != 0 || out != "120\n" {
+		t.Fatalf("got (%q, %v)", out, diags)
+	}
+}
